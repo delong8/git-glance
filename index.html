@@ -2786,9 +2786,10 @@ kbd {
 }
 .chat-history-row:hover { background: var(--fill); }
 .chat-history-row.is-context-target { background: var(--fill-strong); }
-.chat-history-graph { width: 48px; height: 44px; flex: none; display: flex; align-items: center; }
+.chat-history-graph { width: 48px; flex: none; display: flex; align-items: center; align-self: stretch; min-height: 44px; }
 .chat-history-graph svg { width: 100%; height: 100%; overflow: visible; }
 .chat-history-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.chat-history-refs-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; row-gap: 3px; min-width: 0; }
 .chat-history-msg-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .chat-history-msg {
   min-width: 0;

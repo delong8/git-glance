@@ -2838,9 +2838,10 @@ kbd {
 }
 .chat-history-row:hover { background: var(--fill); }
 .chat-history-row.is-context-target { background: var(--fill-strong); }
-.chat-history-graph { width: 48px; height: 44px; flex: none; display: flex; align-items: center; }
+.chat-history-graph { width: 48px; flex: none; display: flex; align-items: center; align-self: stretch; min-height: 44px; }
 .chat-history-graph svg { width: 100%; height: 100%; overflow: visible; }
 .chat-history-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.chat-history-refs-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; row-gap: 3px; min-width: 0; }
 .chat-history-msg-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .chat-history-msg {
   min-width: 0;
@@ -4777,7 +4778,7 @@ const PROJECTS = [
       }
     ],
     history: [
-      { sha: "9f2c1a4", message: "Refine token refresh & session handoff", author: "Maya Chen", when: "2h ago", refs: ["main"], parents: ["b7d1e02"], stats: [38, 19] },
+      { sha: "9f2c1a4", message: "Refine token refresh & session handoff", author: "Maya Chen", when: "2h ago", refs: ["main", "release/2.3", "v2.3.1", "nightly"], parents: ["b7d1e02"], stats: [38, 19] },
       { sha: "b7d1e02", message: "Merge branch 'feature/oauth-pkce' into main", author: "Theo Park", when: "4h ago", refs: [], parents: ["a1e77c9", "3c4d5e6"], stats: [64, 8], merge: true },
       { sha: "3c4d5e6", message: "Add PKCE verifier to OAuth callback", author: "Theo Park", when: "5h ago", refs: ["feature/oauth-pkce"], parents: ["92b0c1f"], stats: [96, 12] },
       { sha: "92b0c1f", message: "Persist verifier in session storage", author: "Theo Park", when: "6h ago", refs: [], parents: ["71d9f0a"], stats: [41, 7] },
@@ -5936,7 +5937,7 @@ const BRANCHES = {
     { name: "main", remote: false, current: true, head: "9f2c1a4", upstream: "origin/main", ahead: 0, behind: 0, gone: false, author: "Maya Chen", when: "2h ago", subject: "Refine token refresh & session handoff" },
     { name: "feature/oauth-pkce", remote: false, current: false, head: "3c4d5e6", upstream: "origin/feature/oauth-pkce", ahead: 2, behind: 0, gone: false, author: "Theo Park", when: "5h ago", subject: "Add PKCE verifier to OAuth callback" },
     { name: "fix/session-timeout", remote: false, current: false, head: "a1e77c9", upstream: "origin/fix/session-timeout", ahead: 1, behind: 0, gone: true, author: "Maya Chen", when: "yesterday", subject: "Polish sign-in error states" },
-    { name: "release/2.3", remote: false, current: false, head: "5a66c22", upstream: null, ahead: 0, behind: 0, gone: false, author: "Sofia Ruiz", when: "2d ago", subject: "Initialize release checks pipeline" },
+    { name: "release/2.3", remote: false, current: false, head: "9f2c1a4", upstream: null, ahead: 0, behind: 0, gone: false, author: "Maya Chen", when: "2h ago", subject: "Refine token refresh & session handoff" },
     { name: "origin/main", remote: true, current: false, head: "9f2c1a4", upstream: null, ahead: 0, behind: 0, gone: false, author: "Maya Chen", when: "2h ago", subject: "Refine token refresh & session handoff" },
     { name: "origin/feature/oauth-pkce", remote: true, current: false, head: "3c4d5e6", upstream: null, ahead: 0, behind: 0, gone: false, author: "Theo Park", when: "5h ago", subject: "Add PKCE verifier to OAuth callback" },
     { name: "upstream/main", remote: true, current: false, head: "9f2c1a4", upstream: null, ahead: 0, behind: 0, gone: false, author: "Maya Chen", when: "2h ago", subject: "Refine token refresh & session handoff" }
@@ -5966,6 +5967,7 @@ const BRANCHES = {
 const TAGS = {
   "acme-console": [
     { name: "nightly", head: "9f2c1a4", targetType: "commit", annotated: false, atHead: true, subject: "Refine token refresh & session handoff", author: "Maya Chen", commitWhen: "2h ago", annotation: null, tagger: null, when: "2h ago", timestamp: 1764000000000 },
+    { name: "v2.3.1", head: "9f2c1a4", targetType: "commit", annotated: true, atHead: true, subject: "Refine token refresh & session handoff", author: "Maya Chen", commitWhen: "2h ago", annotation: "Patch release — token refresh", tagger: "Maya Chen", when: "1h ago", timestamp: 1764100000000 },
     { name: "v2.3.0", head: "5a66c22", targetType: "commit", annotated: true, atHead: false, subject: "Initialize release checks pipeline", author: "Sofia Ruiz", commitWhen: "2d ago", annotation: "Release 2.3 — OAuth PKCE and session handoff", tagger: "Sofia Ruiz", when: "2d ago", timestamp: 1763500000000 },
     { name: "v2.2.1", head: "a1e77c9", targetType: "commit", annotated: false, atHead: false, subject: "Polish sign-in error states", author: "Maya Chen", commitWhen: "yesterday", annotation: null, tagger: null, when: "yesterday", timestamp: 1763000000000 },
     { name: "v2.2.0", head: "b7d1e02", targetType: "commit", annotated: true, atHead: false, subject: "Merge branch 'feature/oauth-pkce' into main", author: "Theo Park", commitWhen: "4h ago", annotation: "Release 2.2 — session refresh hardening", tagger: "Maya Chen", when: "3d ago", timestamp: 1762500000000 }
@@ -8193,7 +8195,7 @@ function graphSVG(row, isHead, commit, simple = false) {
     } else {
       s += `<circle cx="16" cy="${midY}" r="4.4" fill="${color}" stroke="var(--bg-main)" stroke-width="1.5"/>`;
     }
-    return `<svg viewBox="0 0 64 58" aria-hidden="true">${s}</svg>`;
+    return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`;
   }
   row.straight.forEach((lane) => {
     s += `<path d="M${x(lane)} 0V${H}" stroke="${laneColor(lane)}" stroke-opacity=".65" stroke-width="2"/>`;
@@ -8218,13 +8220,13 @@ function graphSVG(row, isHead, commit, simple = false) {
   } else {
     s += `<circle cx="${x(row.nodeLane)}" cy="${midY}" r="4.4" fill="${color}" stroke="var(--bg-main)" stroke-width="1.5"/>`;
   }
-  return `<svg viewBox="0 0 64 58" aria-hidden="true">${s}</svg>`;
+  return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`;
 }
 
 function refPill(ref) {
   const remote = getProjectRemotes().some((entry) => ref.startsWith(`${entry.name}/`));
   const cls = /^v\d/.test(ref) ? "ref-tag" : remote ? "ref-remote" : "ref-branch";
-  return `<span class="ref-pill ${cls}">${esc(ref)}</span>`;
+  return `<span class="ref-pill ${cls}" title="${esc(ref)}">${esc(ref)}</span>`;
 }
 
 /* ============================================================
@@ -9735,11 +9737,10 @@ function renderChatHistory() {
   list.innerHTML = project.history.map((commit, index) => {
     if (query && !historyMatchesQuery(commit, query)) return "";
     const isHead = index === 0;
-    const refs = (commit.refs || [])
-      .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith("/HEAD"))
-      .slice(0, 2)
-      .map(refPill)
-      .join("");
+    const refNames = (commit.refs || [])
+      .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith("/HEAD"));
+    const refs = refNames.map(refPill).join("");
+    const stackedRefs = refNames.length > 2;
     const stats = commit.stats && (commit.stats[0] || commit.stats[1])
       ? `<span class="chat-history-stats"><span class="diff-add">+${commit.stats[0]}</span><span class="diff-del">−${commit.stats[1]}</span></span>`
       : "";
@@ -9747,8 +9748,9 @@ function renderChatHistory() {
     return `<div class="chat-history-row${isHead ? " is-head" : ""}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || "").slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}">
       ${query ? "" : `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>`}
       <div class="chat-history-main">
+        ${stackedRefs ? `<div class="chat-history-refs-line">${refs}</div>` : ""}
         <div class="chat-history-msg-line">
-          ${refs ? `<span class="refs">${refs}</span>` : ""}
+          ${!stackedRefs && refs ? `<span class="refs">${refs}</span>` : ""}
           <span class="chat-history-msg">${esc(commit.message)}</span>
         </div>
         <div class="chat-history-meta">

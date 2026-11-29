@@ -1724,7 +1724,7 @@ function graphSVG(row: GraphRow, isHead: boolean, commit: GitCommit, simple = fa
     content += commit.merge
       ? `<circle cx="16" cy="${midY}" r="4.8" fill="var(--bg-main)" stroke="${color}" stroke-width="2.2"/>`
       : `<circle cx="16" cy="${midY}" r="4.4" fill="${color}" stroke="var(--bg-main)" stroke-width="1.5"/>`;
-    return `<svg viewBox="0 0 64 58" aria-hidden="true">${content}</svg>`;
+    return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${content}</svg>`;
   }
   row.straight.forEach((lane) => {
     content += `<path d="M${x(lane)} 0V${H}" stroke="${laneColor(lane)}" stroke-opacity=".65" stroke-width="2"/>`;
@@ -1741,13 +1741,13 @@ function graphSVG(row: GraphRow, isHead: boolean, commit: GitCommit, simple = fa
   content += commit.merge
     ? `<circle cx="${x(row.nodeLane)}" cy="${midY}" r="4.8" fill="var(--bg-main)" stroke="${color}" stroke-width="2.2"/>`
     : `<circle cx="${x(row.nodeLane)}" cy="${midY}" r="4.4" fill="${color}" stroke="var(--bg-main)" stroke-width="1.5"/>`;
-  return `<svg viewBox="0 0 64 58" aria-hidden="true">${content}</svg>`;
+  return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${content}</svg>`;
 }
 
 function refPill(ref: string): string {
   const remote = state.remotes.some((entry) => ref.startsWith(`${entry.name}/`));
   const cls = /^v\d/i.test(ref) ? 'ref-tag' : remote ? 'ref-remote' : 'ref-branch';
-  return `<span class="ref-pill ${cls}">${esc(ref)}</span>`;
+  return `<span class="ref-pill ${cls}" title="${esc(ref)}">${esc(ref)}</span>`;
 }
 
 /* ============================================================
@@ -4067,11 +4067,10 @@ async function loadOlderHistory(): Promise<void> {
 
 function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, remoteNames: string[], showGraph = true): string {
   const isHead = !!repo.headSha && (commit.sha === repo.headSha || commit.sha.startsWith(repo.headSha));
-  const refs = (commit.refs || [])
-    .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith('/HEAD'))
-    .slice(0, 2)
-    .map(refPill)
-    .join('');
+  const refNames = (commit.refs || [])
+    .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith('/HEAD'));
+  const refs = refNames.map(refPill).join('');
+  const stackedRefs = refNames.length > 2;
   const stats = commit.stats && (commit.stats[0] || commit.stats[1])
     ? `<span class="chat-history-stats"><span class="diff-add">+${commit.stats[0]}</span><span class="diff-del">−${commit.stats[1]}</span></span>`
     : '';
@@ -4079,8 +4078,9 @@ function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], 
   return `<div class="chat-history-row${isHead ? ' is-head' : ''}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || '').slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}">
       ${showGraph ? `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>` : ''}
       <div class="chat-history-main">
+        ${stackedRefs ? `<div class="chat-history-refs-line">${refs}</div>` : ''}
         <div class="chat-history-msg-line">
-          ${refs ? `<span class="refs">${refs}</span>` : ''}
+          ${!stackedRefs && refs ? `<span class="refs">${refs}</span>` : ''}
           <span class="chat-history-msg">${esc(commit.message)}</span>
         </div>
         <div class="chat-history-meta">

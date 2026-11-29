@@ -140,6 +140,17 @@ try {
   if (projectName !== path.basename(repoDir) || projectCount !== 1) {
     throw new Error(`Unexpected project list: ${projectCount} entries, first is “${projectName}”`);
   }
+  const removeButtons = await window.locator('.project-remove').count();
+  if (removeButtons !== projectCount) {
+    throw new Error(`Expected ${projectCount} project remove actions, found ${removeButtons}.`);
+  }
+  await window.evaluate(() => {
+    window.confirm = () => false;
+  });
+  await window.locator('.project-remove').first().click();
+  if (await window.locator('.project').count() !== projectCount) {
+    throw new Error('Dismissing the remove confirmation still removed the project.');
+  }
 
   const heading = await window.locator('.title-row h1').innerText();
   if (!heading.includes(path.basename(repoDir))) {
@@ -641,6 +652,7 @@ try {
   console.log('GitGlance smoke test passed.');
   console.log(`  repository: ${path.basename(repoDir)}`);
   console.log(`  project list: ${projectCount} entry`);
+  console.log('  project remove: confirm-gated per item');
   console.log(`  preview: ${previewText.split('\n')[0]}`);
   console.log(`  worktrees: ${worktreeCount} linked`);
   console.log(`  remotes: ${remoteCount} configured`);

@@ -562,6 +562,7 @@ kbd {
   flex-direction: column;
   gap: 2px;
 }
+.project-shell { position: relative; }
 .project {
   position: relative;
   width: 100%;
@@ -572,9 +573,11 @@ kbd {
   border-radius: 10px;
   border: 1px solid transparent;
   text-align: left;
+  cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .project:hover { background: var(--fill); }
+.project-shell:hover .project { background: var(--fill); }
 .project.is-active {
   background: linear-gradient(180deg, var(--card-raised-top), var(--card-raised-bottom));
   border-color: var(--fill-stronger);
@@ -591,6 +594,24 @@ kbd {
   background: var(--accent);
   box-shadow: 0 0 10px rgba(124, 156, 255, 0.7);
 }
+.project:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.project-remove {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--text-4);
+  opacity: 0.55;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.project-remove .ico { width: 12px; height: 12px; }
+.project-shell:hover .project-remove { opacity: 1; }
+.project-remove:hover { color: var(--red); background: var(--red-soft); }
+.project-remove:focus-visible { opacity: 1; }
 .proj-avatar {
   width: 34px;
   height: 34px;
@@ -653,7 +674,7 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.proj-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 10px; color: var(--text-3); }
+.proj-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 10px; color: var(--text-3); padding-right: 22px; }
 .proj-meta > .ico { width: 10px; height: 10px; color: var(--text-4); }
 .proj-branch { font-family: var(--mono); font-size: 10px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .proj-ab { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 9.5px; }
@@ -725,6 +746,14 @@ kbd {
     radial-gradient(720px 260px at 92% -22%, var(--main-glow-2), transparent 62%);
   pointer-events: none;
 }
+.main > .empty-workspace { display: none; }
+.empty-workspace.empty-list { flex: 1; justify-content: center; padding: 40px 24px; }
+.empty-workspace.empty-list h4 { font-size: 17px; font-weight: 600; color: var(--text-strong); }
+.empty-workspace.empty-list p { max-width: 340px; font-size: 11.5px; }
+.app.is-empty .summary,
+.app.is-empty .tabs-bar,
+.app.is-empty .tab-content { display: none; }
+.app.is-empty .empty-workspace { display: flex; }
 
 .summary { position: relative; z-index: 1; flex: none; padding: 20px 26px 0; }
 .summary-top {
@@ -3760,6 +3789,7 @@ select.input option { background: var(--bg-option); color: var(--text); }
     <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"/><path d="m6 6 1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M10 10.5v6M14 10.5v6"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
@@ -3865,6 +3895,12 @@ select.input option { background: var(--bg-option); color: var(--text); }
 
     <!-- ============================== Main ============================== -->
     <main class="main">
+      <section class="empty-list empty-workspace" id="emptyWorkspace" aria-live="polite">
+        <span class="e-icon"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg></span>
+        <h4>No repositories</h4>
+        <p>Open a local Git worktree to get started.</p>
+        <button class="btn primary" data-action="add-project"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Open repository</button>
+      </section>
       <section class="summary" id="summaryRoot"></section>
 
       <div class="tabs-bar">
@@ -6730,6 +6766,7 @@ const ZH = {
   "Save changes": "保存更改",
   "No repositories": "暂无仓库",
   "Open a local Git worktree to get started.": "打开本地 Git 工作区以开始。",
+  "Remove project": "移除项目",
   "Open repository": "打开仓库",
   "Modified": "已修改",
   "Added": "已添加",
@@ -7294,7 +7331,7 @@ window.addEventListener("languagechange", () => {
   if (state.languageMode === "system") setLanguage("system", { remember: false });
 });
 
-const getProject = () => PROJECTS.find((p) => p.id === state.projectId) || PROJECTS[0];
+const getProject = () => PROJECTS.find((p) => p.id === state.projectId) || PROJECTS[0] || null;
 
 /* Per-project AI chat sessions */
 const CHATS = new Map();
@@ -7320,11 +7357,20 @@ function projectFileStats(project) {
    ============================================================ */
 function renderProjectList() {
   const query = state.projectQuery.trim().toLowerCase();
+  const list = $("#projectList");
+  if (!PROJECTS.length) {
+    list.innerHTML = `<div class="empty-list compact">
+      <span class="e-icon">${icon("folder")}</span>
+      <h4>No repositories</h4>
+      <p>Open a local Git worktree to get started.</p>
+      <button class="btn ghost sm" data-action="add-project">${icon("plus")}Open repository</button>
+    </div>`;
+    return;
+  }
   const projects = PROJECTS.filter((p) => {
     if (!query) return true;
     return `${p.name} ${p.path} ${p.branch}`.toLowerCase().includes(query);
   });
-  const list = $("#projectList");
   if (!projects.length) {
     list.innerHTML = `<div class="empty-list compact">
       <span class="e-icon">${icon("search")}</span>
@@ -7342,23 +7388,31 @@ function renderProjectList() {
     const status = changes
       ? `<span class="proj-badge" title="${plural(changes, 'uncommitted file')}">${changes}</span>`
       : `<span class="proj-clean" title="Working tree clean">${icon("check")}</span>`;
-    return `<button class="project${active ? " is-active" : ""}" data-project="${p.id}" title="${esc(p.path)}"${active ? ' aria-current="true"' : ""}>
-      <span class="proj-avatar" style="--a1:${p.gradient[0]};--a2:${p.gradient[1]}"><span>${esc(p.short)}</span></span>
-      <span class="proj-main">
-        <span class="proj-line1"><span class="proj-name">${esc(p.name)}</span>${status}</span>
-        <span class="proj-path">${esc(p.path)}</span>
-        <span class="proj-meta">
-          ${icon("branch")}
-          <span class="proj-branch">${esc(p.branch)}</span>
-          ${counts.length ? `<span class="proj-ab-sep"></span><span class="proj-ab">${counts.join("")}</span>` : ""}
+    return `<div class="project-shell">
+      <button class="project${active ? " is-active" : ""}" data-project="${p.id}" title="${esc(p.path)}"${active ? ' aria-current="true"' : ""}>
+        <span class="proj-avatar" style="--a1:${p.gradient[0]};--a2:${p.gradient[1]}"><span>${esc(p.short)}</span></span>
+        <span class="proj-main">
+          <span class="proj-line1"><span class="proj-name">${esc(p.name)}</span>${status}</span>
+          <span class="proj-path">${esc(p.path)}</span>
+          <span class="proj-meta">
+            ${icon("branch")}
+            <span class="proj-branch">${esc(p.branch)}</span>
+            ${counts.length ? `<span class="proj-ab-sep"></span><span class="proj-ab">${counts.join("")}</span>` : ""}
+          </span>
         </span>
-      </span>
-    </button>`;
+      </button>
+      <button class="project-remove" data-remove-project="${p.id}" title="Remove project" aria-label="Remove project">${icon("trash")}</button>
+    </div>`;
   }).join("");
 }
 
 function renderTitlebar() {
   const p = getProject();
+  if (!p) {
+    $("#windowContext").innerHTML = `<span class="wc-name">GitGlance</span><span class="wc-slash">/</span><span class="wc-path"><span class="wc-path-text">No repository</span></span>`;
+    updateUserUI();
+    return;
+  }
   const separator = p.path.startsWith("/") ? "" : '<span class="wc-slash">/</span>';
   $("#windowContext").innerHTML = `
     <span class="wc-name">${esc(p.name)}</span>
@@ -10024,10 +10078,13 @@ function selectChatFile(path) {
    Full render / project & tab switching
    ============================================================ */
 function renderAll() {
+  const project = getProject();
+  $(".app").classList.toggle("is-empty", !project);
   renderProjectList();
   renderTitlebar();
-  renderSummary();
   renderSidebarMeta();
+  if (!project) return;
+  renderSummary();
   renderTabChrome();
   renderFileTree();
   renderChat();
@@ -10040,6 +10097,30 @@ function renderAll() {
   renderSubmodules();
   renderStatistics();
   updateCommitBar();
+}
+
+function removeProject(id) {
+  const project = PROJECTS.find((p) => p.id === id);
+  if (!project) return;
+  const zh = state.language === "zh-CN";
+  const confirmed = window.confirm(zh
+    ? `从 GitGlance 移除“${project.name}”？\n\n仓库文件仍会保留在磁盘上。`
+    : `Remove “${project.name}” from GitGlance?\n\nThe repository will stay on disk.`);
+  if (!confirmed) return;
+  const index = PROJECTS.indexOf(project);
+  const wasActive = state.projectId === id;
+  PROJECTS.splice(index, 1);
+  CHATS.delete(id);
+  if (wasActive) {
+    const next = PROJECTS[index] || PROJECTS[index - 1] || null;
+    state.projectId = null;
+    if (next) selectProject(next.id);
+    else renderAll();
+  } else {
+    renderProjectList();
+    renderSidebarMeta();
+  }
+  toast(zh ? `已从 GitGlance 移除“${project.name}”` : `Removed “${project.name}” from GitGlance`, "info");
 }
 
 function selectProject(id) {
@@ -10527,8 +10608,24 @@ function saveSettings() {
 function init() {
   // Project list
   $("#projectList").addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-project]");
-    if (btn) selectProject(btn.dataset.project);
+    const remove = e.target.closest("[data-remove-project]");
+    if (remove) {
+      removeProject(remove.dataset.removeProject);
+      return;
+    }
+    if (e.target.closest('[data-action="add-project"]')) {
+      toast("Repository picker is available in the GitGlance desktop app", "info");
+      return;
+    }
+    const item = e.target.closest("[data-project]");
+    if (item) selectProject(item.dataset.project);
+  });
+  $("#projectList").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const item = e.target.closest("[data-project]");
+    if (!item) return;
+    e.preventDefault();
+    selectProject(item.dataset.project);
   });
 
   // Sidebar search
@@ -10996,6 +11093,11 @@ function init() {
   // Add project
   $("#addProject").addEventListener("click", () => {
     toast("Repository picker is available in the GitGlance desktop app", "info");
+  });
+  $("#emptyWorkspace").addEventListener("click", (e) => {
+    if (e.target.closest('[data-action="add-project"]')) {
+      toast("Repository picker is available in the GitGlance desktop app", "info");
+    }
   });
 
   // Settings triggers

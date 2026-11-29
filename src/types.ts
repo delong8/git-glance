@@ -148,6 +148,7 @@ export interface AppState {
   chatPreviewOpen: boolean;
   historyLoading: boolean;
   historyError: string | null;
+  historyQuery: string;
   fileQuery: string;
   projectQuery: string;
   treeExpanded: Set<string>;

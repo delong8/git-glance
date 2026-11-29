@@ -2820,7 +2820,13 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chat-history-search { margin-top: 9px; }
+.chat-history-search input { height: 28px; padding: 0 26px 0 27px; font-size: 10.5px; }
+.chat-history-search > .ico { left: 8px; width: 11px; height: 11px; }
+.chat-history-search .search-clear { right: 4px; width: 18px; height: 18px; }
+.chat-history-search .search-clear .ico { width: 10px; height: 10px; }
 .chat-history-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 6px 12px; }
+.chat-history-list.is-filtering .chat-history-row { padding-left: 8px; }
 .chat-history-row {
   display: flex;
   align-items: center;
@@ -3976,6 +3982,13 @@ select.input option { background: var(--bg-option); color: var(--text); }
                 <span class="eyebrow">History</span>
                 <span class="chat-history-sub" id="chatHistorySub"></span>
               </div>
+              <div class="search chat-history-search" id="chatHistorySearchWrap">
+                <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="chatHistorySearch" type="text" placeholder="Search branch/tag/SHA/author" aria-label="Search history by branch, tag, SHA, or author" spellcheck="false" autocomplete="off">
+                <button class="search-clear" id="chatHistorySearchClear" aria-label="Clear history search">
+                  <svg class="ico"><use href="#i-x"/></svg>
+                </button>
+              </div>
             </header>
             <div class="chat-history-list" id="chatHistoryList"></div>
           </aside>
@@ -4591,6 +4604,7 @@ function randomSha() {
   return Array.from({ length: 7 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
 }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
+function pluralMatch(n) { return `${n} ${n === 1 ? "match" : "matches"}`; }
 function pluralBranch(n) { return `${n} ${n === 1 ? "branch" : "branches"}`; }
 function fmtBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -6200,6 +6214,7 @@ const state = {
   historyLoading: false,
   historyError: null,
   historySeq: 0,
+  historyQuery: "",
   fileQuery: "",
   worktreesQuery: "",
   remotesQuery: "",
@@ -6778,7 +6793,11 @@ const ZH = {
   "modified": "已修改",
   "unified": "统一",
   "End of file": "文件结束",
-  "Loading older commits…": "正在加载更早的提交…"
+  "Loading older commits…": "正在加载更早的提交…",
+  "Load older commits": "加载更早的提交",
+  "Search branch/tag/SHA/author": "搜索分支/标签/SHA/作者",
+  "Search history by branch, tag, SHA, or author": "按分支、标签、哈希或作者搜索历史",
+  "Clear history search": "清除历史搜索",
 };
 
 const ZH_ATTR = {
@@ -6857,6 +6876,10 @@ const ZH_PATTERNS = [
   [/^(\d+) submodules? · (.*)$/, (m) => `${m[1]} 个子模块 · ${m[2]}`],
   [/^(\d+) submodules?$/, (m) => `${m[1]} 个子模块`],
   [/^(\d+) commits?$/, (m) => `${m[1]} 个提交`],
+  [/^(\d+) matches? · (\d+) of (\d+) commits?$/, (m) => `${m[1]} 个匹配 · ${m[2]} / ${m[3]} 个提交`],
+  [/^(\d+) matches? · (\d+) commits?$/, (m) => `${m[1]} 个匹配 · ${m[2]} 个提交`],
+  [/^Searched (\d+) of (\d+) commits?$/, (m) => `已搜索 ${m[1]} / ${m[2]} 个提交`],
+  [/^No commits match “(.+)”\.$/, (m) => `没有提交匹配“${m[1]}”。`],
   [/^all refs · (\d+) of (\d+) commits?$/, (m) => `所有引用 · ${m[1]} / ${m[2]} 个提交`],
   [/^all refs · (\d+) commits?$/, (m) => `所有引用 · ${m[1]} 个提交`],
   [/^(.+) · (\d+) commits?$/, (m) => `${m[1]} · ${m[2]} 个提交`],
@@ -9566,6 +9589,15 @@ function historyTotalFor(project) {
   return Math.max(COMMIT_TOTALS[project.id] || 0, project.history.length);
 }
 
+function historyMatchesQuery(commit, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if ((commit.sha || "").toLowerCase().startsWith(q)) return true;
+  if ((commit.author || "").toLowerCase().includes(q)) return true;
+  if ((commit.email || "").toLowerCase().includes(q)) return true;
+  return (commit.refs || []).some((ref) => ref.toLowerCase().includes(q));
+}
+
 function historyArchiveFor(project) {
   if (HISTORY_ARCHIVE.has(project.id)) return HISTORY_ARCHIVE.get(project.id);
   const baseLength = project.history.length;
@@ -9606,7 +9638,18 @@ function renderChatHistoryFoot() {
   if (!list) return;
   const existing = $("#chatHistoryFoot");
   const project = getProject();
-  if (!state.historyLoading || !project.history.length || project.history.length >= historyTotalFor(project)) {
+  if (!project || !project.history.length) {
+    existing?.remove();
+    return;
+  }
+  const exhausted = project.history.length >= historyTotalFor(project);
+  let html = "";
+  if (state.historyLoading) {
+    html = `<span class="spinner" aria-hidden="true"></span><span>Loading older commits…</span>`;
+  } else if (state.historyQuery.trim() && !exhausted) {
+    html = `<span>Searched ${project.history.length} of ${plural(historyTotalFor(project), "commit")}</span><button class="chat-history-retry" data-load-older-history>Load older commits</button>`;
+  }
+  if (!html) {
     existing?.remove();
     return;
   }
@@ -9616,7 +9659,7 @@ function renderChatHistoryFoot() {
     element.className = "chat-history-foot";
     list.appendChild(element);
   }
-  element.innerHTML = `<span class="spinner" aria-hidden="true"></span><span>Loading older commits…</span>`;
+  element.innerHTML = html;
 }
 
 function loadOlderChatHistory() {
@@ -9646,6 +9689,7 @@ function loadOlderChatHistory() {
 
 function maybeLoadOlderChatHistory() {
   if (state.activeTab !== "chat") return;
+  if (state.historyQuery.trim()) return;
   const list = $("#chatHistoryList");
   const project = getProject();
   if (!list || !project.history.length) return;
@@ -9661,20 +9705,35 @@ function renderChatHistory() {
   const sub = $("#chatHistorySub");
   if (!list) return;
   const total = historyTotalFor(project);
+  const loaded = project.history.length;
+  const query = state.historyQuery.trim();
+  const visible = query ? project.history.filter((commit) => historyMatchesQuery(commit, query)) : project.history;
   if (sub) {
-    sub.textContent = project.history.length < total
-      ? `all refs · ${project.history.length} of ${plural(total, "commit")}`
-      : `all refs · ${plural(project.history.length, "commit")}`;
+    if (query) {
+      const scope = loaded < total ? `${loaded} of ${plural(total, "commit")}` : plural(total, "commit");
+      sub.textContent = `${pluralMatch(visible.length)} · ${scope}`;
+    } else {
+      sub.textContent = loaded < total
+        ? `all refs · ${loaded} of ${plural(total, "commit")}`
+        : `all refs · ${plural(loaded, "commit")}`;
+    }
   }
-  const rows = computeGraph(project.history);
-  if (!project.history.length) {
+  list.classList.toggle("is-filtering", !!query);
+  if (!loaded) {
     list.innerHTML = `<div class="chat-history-empty">No commits yet.</div>`;
     renderChatHistoryFoot();
     return;
   }
+  if (!visible.length) {
+    list.innerHTML = `<div class="chat-history-empty">No commits match “${esc(query)}”.</div>`;
+    renderChatHistoryFoot();
+    return;
+  }
+  const rows = query ? null : computeGraph(project.history);
   const remoteNames = getProjectRemotes().map((remote) => remote.name);
   const scrollTop = list.scrollTop;
   list.innerHTML = project.history.map((commit, index) => {
+    if (query && !historyMatchesQuery(commit, query)) return "";
     const isHead = index === 0;
     const refs = (commit.refs || [])
       .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith("/HEAD"))
@@ -9686,7 +9745,7 @@ function renderChatHistory() {
       : "";
     const isRoot = !(commit.parents && commit.parents.length) && index === project.history.length - 1;
     return `<div class="chat-history-row${isHead ? " is-head" : ""}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || "").slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}">
-      <div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>
+      ${query ? "" : `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>`}
       <div class="chat-history-main">
         <div class="chat-history-msg-line">
           ${refs ? `<span class="refs">${refs}</span>` : ""}
@@ -10129,6 +10188,12 @@ function selectProject(id) {
   state.historySeq += 1;
   state.historyLoading = false;
   state.historyError = null;
+  state.historyQuery = "";
+  const historySearch = $("#chatHistorySearch");
+  if (historySearch) {
+    historySearch.value = "";
+    syncSearchUI($("#chatHistorySearchWrap"), historySearch);
+  }
   state.fileQuery = "";
   state.worktreesQuery = "";
   state.remotesQuery = "";
@@ -10641,6 +10706,26 @@ function init() {
     renderProjectList();
     syncSearchUI($("#projectSearchWrap"), projectSearch);
     projectSearch.focus();
+  });
+
+  // Chat history search
+  const historySearch = $("#chatHistorySearch");
+  historySearch.addEventListener("input", () => {
+    state.historyQuery = historySearch.value;
+    syncSearchUI($("#chatHistorySearchWrap"), historySearch);
+    renderChatHistory();
+    const list = $("#chatHistoryList");
+    if (list) list.scrollTop = 0;
+  });
+  $("#chatHistorySearchClear").addEventListener("click", () => {
+    historySearch.value = "";
+    state.historyQuery = "";
+    syncSearchUI($("#chatHistorySearchWrap"), historySearch);
+    renderChatHistory();
+    historySearch.focus();
+  });
+  $("#chatHistoryList").addEventListener("click", (e) => {
+    if (e.target.closest("[data-load-older-history]")) loadOlderChatHistory();
   });
 
   // Tabs & tab search

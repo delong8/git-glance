@@ -2768,7 +2768,13 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chat-history-search { margin-top: 9px; }
+.chat-history-search input { height: 28px; padding: 0 26px 0 27px; font-size: 10.5px; }
+.chat-history-search > .ico { left: 8px; width: 11px; height: 11px; }
+.chat-history-search .search-clear { right: 4px; width: 18px; height: 18px; }
+.chat-history-search .search-clear .ico { width: 10px; height: 10px; }
 .chat-history-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 6px 12px; }
+.chat-history-list.is-filtering .chat-history-row { padding-left: 8px; }
 .chat-history-row {
   display: flex;
   align-items: center;
@@ -3924,6 +3930,13 @@ select.input option { background: var(--bg-option); color: var(--text); }
               <div class="chat-history-title">
                 <span class="eyebrow">History</span>
                 <span class="chat-history-sub" id="chatHistorySub"></span>
+              </div>
+              <div class="search chat-history-search" id="chatHistorySearchWrap">
+                <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="chatHistorySearch" type="text" placeholder="Search branch/tag/SHA/author" aria-label="Search history by branch, tag, SHA, or author" spellcheck="false" autocomplete="off">
+                <button class="search-clear" id="chatHistorySearchClear" aria-label="Clear history search">
+                  <svg class="ico"><use href="#i-x"/></svg>
+                </button>
               </div>
             </header>
             <div class="chat-history-list" id="chatHistoryList"></div>

@@ -225,6 +225,10 @@ function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
+function pluralMatch(count: number): string {
+  return `${count} ${count === 1 ? 'match' : 'matches'}`;
+}
+
 function pluralBranch(count: number): string {
   return `${count} ${count === 1 ? 'branch' : 'branches'}`;
 }
@@ -348,6 +352,7 @@ const state: AppState = {
   chatPreviewOpen: false,
   historyLoading: false,
   historyError: null,
+  historyQuery: '',
   fileQuery: '',
   projectQuery: '',
   treeExpanded: new Set<string>(),
@@ -931,6 +936,7 @@ async function loadRepo(repoPath: string | null | undefined, { initial = false }
 
     state.repo = prepareRepo(snapshot);
     resetChatHistoryPaging();
+    resetHistorySearch();
     state.repoError = null;
     document.body.classList.remove('no-repo');
     mergeSummaryFromSnapshot(snapshot);
@@ -3928,8 +3934,24 @@ function resetChatHistoryPaging(): void {
   state.historyError = null;
 }
 
+function resetHistorySearch(): void {
+  state.historyQuery = '';
+  const input = $<HTMLInputElement>('#chatHistorySearch');
+  if (input) input.value = '';
+  syncSearchUI($('#chatHistorySearchWrap'), input);
+}
+
 function historyTotal(repo: RepoState): number {
   return Math.max(repo.historyTotal || 0, repo.history.length);
+}
+
+function historyMatchesQuery(commit: GitCommit, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (commit.sha.toLowerCase().startsWith(q)) return true;
+  if (commit.author.toLowerCase().includes(q)) return true;
+  if (commit.email.toLowerCase().includes(q)) return true;
+  return commit.refs.some((ref) => ref.toLowerCase().includes(q));
 }
 
 function updateChatHistorySub(): void {
@@ -3938,6 +3960,13 @@ function updateChatHistorySub(): void {
   if (!repo || !sub) return;
   const loaded = repo.history.length;
   const total = historyTotal(repo);
+  const query = state.historyQuery.trim();
+  if (query) {
+    const matches = repo.history.filter((commit) => historyMatchesQuery(commit, query)).length;
+    const scope = loaded < total ? `${loaded} of ${plural(total, 'commit')}` : plural(total, 'commit');
+    sub.textContent = `${pluralMatch(matches)} · ${scope}`;
+    return;
+  }
   sub.textContent = loaded < total
     ? `all refs · ${loaded} of ${plural(total, 'commit')}`
     : `all refs · ${plural(loaded, 'commit')}`;
@@ -3948,16 +3977,18 @@ function updateChatHistoryFooter(): void {
   if (!list) return;
   const repo = state.repo;
   const foot = $('#chatHistoryFoot');
-  const exhausted = !repo || repo.history.length >= historyTotal(repo);
-  if (!repo || !repo.history.length || (exhausted && !state.historyLoading && !state.historyError)) {
+  if (!repo || !repo.history.length) {
     foot?.remove();
     return;
   }
+  const exhausted = repo.history.length >= historyTotal(repo);
   let html = '';
   if (state.historyLoading) {
     html = '<span class="spinner" aria-hidden="true"></span><span>Loading older commits…</span>';
   } else if (state.historyError) {
     html = '<span>Could not load older commits.</span><button class="chat-history-retry" data-action="retry-history">Retry</button>';
+  } else if (state.historyQuery.trim() && !exhausted) {
+    html = `<span>Searched ${repo.history.length} of ${plural(historyTotal(repo), 'commit')}</span><button class="chat-history-retry" data-action="load-older-history">Load older commits</button>`;
   }
   if (!html) {
     foot?.remove();
@@ -3975,6 +4006,7 @@ function updateChatHistoryFooter(): void {
 
 function maybeLoadOlderHistory(): void {
   if (state.activeTab !== 'chat') return;
+  if (state.historyQuery.trim()) return;
   const list = $('#chatHistoryList');
   const repo = state.repo;
   if (!list || !repo) return;
@@ -4001,21 +4033,26 @@ async function loadOlderHistory(): Promise<void> {
     if (!fresh.length) {
       repo.historyTotal = repo.history.length;
       updateChatHistorySub();
+      updateChatHistoryFooter();
       return;
     }
     const start = repo.history.length;
     repo.history = repo.history.concat(fresh);
-    const rows = computeGraph(repo.history);
-    const remoteNames = state.remotes.map((remote) => remote.name);
-    const list = $('#chatHistoryList');
-    if (list) {
-      guardHistoryScroll();
-      $('#chatHistoryFoot')?.remove();
-      list.insertAdjacentHTML('beforeend', fresh
-        .map((commit, index) => chatHistoryRowHTML(commit, start + index, rows, repo, remoteNames))
-        .join(''));
+    if (state.historyQuery.trim()) {
+      renderChatHistory();
+    } else {
+      const rows = computeGraph(repo.history);
+      const remoteNames = state.remotes.map((remote) => remote.name);
+      const list = $('#chatHistoryList');
+      if (list) {
+        guardHistoryScroll();
+        $('#chatHistoryFoot')?.remove();
+        list.insertAdjacentHTML('beforeend', fresh
+          .map((commit, index) => chatHistoryRowHTML(commit, start + index, rows, repo, remoteNames))
+          .join(''));
+      }
+      updateChatHistorySub();
     }
-    updateChatHistorySub();
   } catch (error) {
     if (requestId !== historySeq || state.repo?.path !== target) return;
     state.historyError = errorText(error);
@@ -4028,7 +4065,7 @@ async function loadOlderHistory(): Promise<void> {
   maybeLoadOlderHistory();
 }
 
-function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, remoteNames: string[]): string {
+function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, remoteNames: string[], showGraph = true): string {
   const isHead = !!repo.headSha && (commit.sha === repo.headSha || commit.sha.startsWith(repo.headSha));
   const refs = (commit.refs || [])
     .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith('/HEAD'))
@@ -4040,7 +4077,7 @@ function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], 
     : '';
   const isRoot = commit.parents.length === 0;
   return `<div class="chat-history-row${isHead ? ' is-head' : ''}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || '').slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}">
-      <div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>
+      ${showGraph ? `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>` : ''}
       <div class="chat-history-main">
         <div class="chat-history-msg-line">
           ${refs ? `<span class="refs">${refs}</span>` : ''}
@@ -4063,16 +4100,28 @@ function renderChatHistory(): void {
   if (!repo || !list) return;
   updateChatHistorySub();
   const commits = repo.history;
+  const query = state.historyQuery.trim();
+  list.classList.toggle('is-filtering', !!query);
   if (!commits.length) {
     list.innerHTML = '<div class="chat-history-empty">No commits yet.</div>';
     updateChatHistoryFooter();
     return;
   }
-  const rows = computeGraph(commits);
+  const entries = query
+    ? commits.map((commit, index) => ({ commit, index })).filter(({ commit }) => historyMatchesQuery(commit, query))
+    : commits.map((commit, index) => ({ commit, index }));
+  if (!entries.length) {
+    list.innerHTML = `<div class="chat-history-empty">No commits match “${esc(query)}”.</div>`;
+    updateChatHistoryFooter();
+    return;
+  }
+  const rows = query ? [] : computeGraph(commits);
   const remoteNames = state.remotes.map((remote) => remote.name);
   const scrollTop = list.scrollTop;
   guardHistoryScroll();
-  list.innerHTML = commits.map((commit, index) => chatHistoryRowHTML(commit, index, rows, repo, remoteNames)).join('');
+  list.innerHTML = entries
+    .map(({ commit, index }) => chatHistoryRowHTML(commit, index, rows, repo, remoteNames, !query))
+    .join('');
   list.scrollTop = scrollTop;
   updateChatHistoryFooter();
   maybeLoadOlderHistory();
@@ -5391,6 +5440,23 @@ function bindStaticEvents(): void {
     projectSearch.focus();
   });
 
+  const historySearch = $<HTMLInputElement>('#chatHistorySearch');
+  historySearch?.addEventListener('input', () => {
+    state.historyQuery = historySearch.value;
+    syncSearchUI($('#chatHistorySearchWrap'), historySearch);
+    renderChatHistory();
+    const list = $('#chatHistoryList');
+    if (list) list.scrollTop = 0;
+  });
+  $('#chatHistorySearchClear')?.addEventListener('click', () => {
+    if (!historySearch) return;
+    historySearch.value = '';
+    state.historyQuery = '';
+    syncSearchUI($('#chatHistorySearchWrap'), historySearch);
+    renderChatHistory();
+    historySearch.focus();
+  });
+
   $$('.tab').forEach((tab) => tab.addEventListener('click', () => switchTab(tab.dataset.tab as Tab)));
 
   const tabSearch = $<HTMLInputElement>('#tabSearch');
@@ -5485,6 +5551,10 @@ function bindStaticEvents(): void {
     if (retry) {
       state.historyError = null;
       updateChatHistoryFooter();
+      void loadOlderHistory();
+      return;
+    }
+    if (eventTarget(event)?.closest<HTMLElement>('[data-action="load-older-history"]')) {
       void loadOlderHistory();
       return;
     }

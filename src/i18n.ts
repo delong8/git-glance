@@ -223,6 +223,7 @@ const ZH: Record<string, string> = {
   "Save changes": "保存更改",
   "No repositories": "暂无仓库",
   "Open a local Git worktree to get started.": "打开本地 Git 工作区以开始。",
+  "Remove project": "移除项目",
   "Open repository": "打开仓库",
   "Modified": "已修改",
   "Added": "已添加",

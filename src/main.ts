@@ -1147,18 +1147,21 @@ function renderProjectList() {
     } else {
       status = `<span class="proj-clean" title="Working tree clean">${icon('check')}</span>`;
     }
-    return `<button class="project${active ? ' is-active' : ''}" data-repo-path="${esc(repo.path)}" title="${esc(repo.path)}">
-      <span class="proj-avatar" style="--a1:${a};--a2:${b}"><span>${esc(projectShort(repo.name))}</span></span>
-      <span class="proj-main">
-        <span class="proj-line1"><span class="proj-name">${esc(repo.name)}</span>${status}</span>
-        <span class="proj-path">${esc(displayPath(repo.path))}</span>
-        <span class="proj-meta">
-          ${icon('branch')}
-          <span class="proj-branch">${esc(repo.branch || 'no branch')}</span>
-          ${counts.length ? `<span class="proj-ab-sep"></span><span class="proj-ab">${counts.join('')}</span>` : ''}
+    return `<div class="project-shell">
+      <button class="project${active ? ' is-active' : ''}" data-repo-path="${esc(repo.path)}" title="${esc(repo.path)}"${active ? ' aria-current="true"' : ''}>
+        <span class="proj-avatar" style="--a1:${a};--a2:${b}"><span>${esc(projectShort(repo.name))}</span></span>
+        <span class="proj-main">
+          <span class="proj-line1"><span class="proj-name">${esc(repo.name)}</span>${status}</span>
+          <span class="proj-path">${esc(displayPath(repo.path))}</span>
+          <span class="proj-meta">
+            ${icon('branch')}
+            <span class="proj-branch">${esc(repo.branch || 'no branch')}</span>
+            ${counts.length ? `<span class="proj-ab-sep"></span><span class="proj-ab">${counts.join('')}</span>` : ''}
+          </span>
         </span>
-      </span>
-    </button>`;
+      </button>
+      <button class="project-remove" data-remove-repo-path="${esc(repo.path)}" title="Remove project" aria-label="Remove project">${icon('trash')}</button>
+    </div>`;
   }).join('');
 }
 
@@ -4771,23 +4774,33 @@ async function openRepository(): Promise<void> {
   }
 }
 
+async function removeRepo(repoPath: string): Promise<void> {
+  const repo = state.repos.find((candidate) => candidate.path === repoPath);
+  if (!repo) return;
+  const confirmed = window.confirm(isChinese()
+    ? `从 GitGlance 移除“${repo.name}”？\n\n仓库文件仍会保留在磁盘上。`
+    : `Remove “${repo.name}” from GitGlance?\n\nThe repository will stay on disk.`);
+  if (!confirmed) return;
+  const wasActive = repoPath === (state.repo?.path || state.activeRepo);
+  try {
+    const result = await api.removeRepository(repoPath);
+    applyBootstrap(result.bootstrap);
+    if (wasActive) {
+      if (state.activeRepo) await loadRepo(state.activeRepo);
+      else showOnboarding();
+    }
+    toast(`${repo.name} removed from workspace`, 'info');
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  }
+}
+
 async function removeCurrentRepo(): Promise<void> {
   if (!state.repo) {
     toast('No repository is open', 'info');
     return;
   }
-  const repo = state.repo;
-  const confirmed = window.confirm(`Remove “${repo.name}” from GitGlance?\n\nThe repository will stay on disk.`);
-  if (!confirmed) return;
-  try {
-    const result = await api.removeRepository(repo.path);
-    applyBootstrap(result.bootstrap);
-    if (state.activeRepo) await loadRepo(state.activeRepo);
-    else showOnboarding();
-    toast(`${repo.name} removed from workspace`, 'info');
-  } catch (error) {
-    toast(errorText(error), 'warn');
-  }
+  await removeRepo(state.repo.path);
 }
 
 async function toggleStage(filePath: string): Promise<void> {
@@ -5345,9 +5358,22 @@ function handleMenu(action: MenuAction): void {
    ============================================================ */
 function bindStaticEvents(): void {
   $('#projectList')?.addEventListener('click', (event) => {
-    const button = eventTarget(event)?.closest<HTMLElement>('[data-repo-path]');
-    if (!button) return;
-    loadRepo(button.dataset.repoPath);
+    const target = eventTarget(event);
+    const remove = target?.closest<HTMLElement>('[data-remove-repo-path]');
+    if (remove) {
+      void removeRepo(remove.dataset.removeRepoPath || '');
+      return;
+    }
+    const item = target?.closest<HTMLElement>('[data-repo-path]');
+    if (!item) return;
+    loadRepo(item.dataset.repoPath);
+  });
+  $('#projectList')?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const item = eventTarget(event)?.closest<HTMLElement>('[data-repo-path]');
+    if (!item) return;
+    event.preventDefault();
+    loadRepo(item.dataset.repoPath);
   });
 
   const projectSearch = $<HTMLInputElement>('#projectSearch');

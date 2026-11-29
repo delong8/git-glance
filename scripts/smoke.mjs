@@ -229,6 +229,43 @@ try {
   if (!loadedHistorySub.includes(`${historyTotal} commits`)) {
     throw new Error(`Chat history did not settle on the full count (got “${loadedHistorySub}”).`);
   }
+
+  // History search filters by ref, SHA, and author, and restores the graph when cleared.
+  const historySearch = window.locator('#chatHistorySearch');
+  const firstCommitShort = await window.locator('#chatHistoryList .chat-history-row').first().getAttribute('data-commit-short');
+  await historySearch.fill(firstCommitShort);
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 1, null, { timeout: 5_000 });
+  if (!(await window.locator('#chatHistoryList').evaluate((list) => list.classList.contains('is-filtering')))) {
+    throw new Error('History search did not switch the list into filtered mode.');
+  }
+  if (await window.locator('#chatHistoryList .chat-history-graph').count() !== 0) {
+    throw new Error('History search kept the graph column for filtered rows.');
+  }
+  const hashFilteredSub = await window.locator('#chatHistorySub').innerText();
+  if (!hashFilteredSub.startsWith('1 match ·')) {
+    throw new Error(`History search did not report one SHA match (got “${hashFilteredSub}”).`);
+  }
+  await historySearch.fill('smoke-bulk');
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 1, null, { timeout: 5_000 });
+  await historySearch.fill('v1.1.0');
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 1, null, { timeout: 5_000 });
+  await historySearch.fill('Smoke Test');
+  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row').length === total, historyTotal, { timeout: 5_000 });
+  await historySearch.fill('zzzz-no-such-commit');
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 0, null, { timeout: 5_000 });
+  const searchEmpty = await window.locator('#chatHistoryList .chat-history-empty').innerText();
+  if (!searchEmpty.includes('No commits match')) {
+    throw new Error(`History search empty state is missing (got “${searchEmpty}”).`);
+  }
+  await window.locator('#chatHistorySearchClear').click();
+  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row').length === total, historyTotal, { timeout: 5_000 });
+  if (await window.locator('#chatHistoryList .chat-history-graph').count() === 0) {
+    throw new Error('Clearing the history search did not restore the graph column.');
+  }
+  const restoredHistorySub = await window.locator('#chatHistorySub').innerText();
+  if (!restoredHistorySub.includes(`${historyTotal} commits`)) {
+    throw new Error(`Clearing the history search did not restore the subheader (got “${restoredHistorySub}”).`);
+  }
   const chatTreeFolders = await window.locator('#chatChanges .tree-row.folder').count();
   const chatTreeFiles = await window.locator('#chatChanges .tree-row.file').count();
   if (chatTreeFolders < 2 || chatTreeFiles < 2) {
@@ -664,6 +701,7 @@ try {
   console.log(`  statistics: ${statCards} cards`);
   console.log('  default tab: Chat');
   console.log(`  chat: ${chatHistoryRows} first page → ${historyTotal} paged commits, ${chatTreeFiles} changed files in the tree`);
+  console.log('  history search: ref, SHA, and author filters verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
   console.log('  composer: ArrowUp/ArrowDown message history verified');

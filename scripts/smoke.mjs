@@ -219,6 +219,18 @@ try {
   if (historyTotal <= 80) throw new Error(`Smoke repo history is too small to page (${historyTotal} commits).`);
   const chatHistoryRows = await window.locator('#chatHistoryList .chat-history-row').count();
   if (chatHistoryRows !== 80) throw new Error(`Chat history first page rendered ${chatHistoryRows} commits instead of 80.`);
+  await window.waitForFunction(() => document.querySelector('#chatHistoryList .chat-history-row')?.querySelectorAll('.ref-pill').length === 4, null, { timeout: 5_000 });
+  const headRow = window.locator('#chatHistoryList .chat-history-row').first();
+  const headRefs = await headRow.locator('.ref-pill').allInnerTexts();
+  const expectedHeadRefs = ['main', 'smoke-worktree', 'v1.0.0', 'v1.1.0'];
+  if (headRefs.length !== expectedHeadRefs.length || expectedHeadRefs.some((ref) => !headRefs.includes(ref))) {
+    throw new Error(`Multi-ref commit rendered ${JSON.stringify(headRefs)} instead of all of ${JSON.stringify(expectedHeadRefs)}.`);
+  }
+  if (await headRow.locator('.chat-history-refs-line').count() !== 1) {
+    throw new Error('Multi-ref commit did not use the wrapping refs line.');
+  }
+  const refTitles = await headRow.locator('.ref-pill').evaluateAll((pills) => pills.map((pill) => pill.getAttribute('title')));
+  if (refTitles.some((title) => !title)) throw new Error('Ref pills are missing their full-name title.');
   const chatHistorySub = await window.locator('#chatHistorySub').innerText();
   if (!chatHistorySub.includes(`80 of ${historyTotal}`)) {
     throw new Error(`Chat history subheader did not report the loaded window (got “${chatHistorySub}”).`);
@@ -702,6 +714,7 @@ try {
   console.log('  default tab: Chat');
   console.log(`  chat: ${chatHistoryRows} first page → ${historyTotal} paged commits, ${chatTreeFiles} changed files in the tree`);
   console.log('  history search: ref, SHA, and author filters verified');
+  console.log('  chat refs: all 4 pills shown on the multi-ref commit');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
   console.log('  composer: ArrowUp/ArrowDown message history verified');

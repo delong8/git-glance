@@ -509,7 +509,9 @@ discard changes, rewrite history, or use credentials.
   **×** button in the preview header hides the column again. Click a folder to
   collapse or expand it. Inline code references to changed files are clickable.
 - The left **History** column shows the commit graph across local branches,
-  remote-tracking branches, and tags. Commit hashes are clickable to copy the
+  remote-tracking branches, and tags. Every commit row lists all branch markers
+  that point at it, including remote-tracking branches such as `origin/main`
+  (shown with the remote pill style). Commit hashes are clickable to copy the
   full SHA. The newest 80 commits load first; scrolling to the bottom loads
   older pages, and the subheader reports how many commits are loaded out of the
   all-refs total. Stashes are not part of history — see the **Stash** tab.

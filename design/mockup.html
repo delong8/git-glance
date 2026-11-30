@@ -6492,6 +6492,7 @@ const ZH = {
   "Pull": "拉取",
   "Push": "推送",
   "Working tree": "工作区",
+  "Repository refreshed": "仓库已刷新",
   "Uncommitted changes": "未提交的更改",
   "Show the uncommitted working tree changes": "显示未提交的工作区更改",
   "Chat": "对话",
@@ -10607,10 +10608,20 @@ function sendChatMessage(raw) {
     chat.pending = false;
     chat.timer = null;
     if (state.projectId === projectId) {
-      renderChatThread();
+      refreshMockRepo(project);
       syncChatComposer();
     }
   }, 900);
+}
+
+/**
+ * Re-reads the mock repository after every agent task, mirroring the app's
+ * silent refresh so files, counts, and history reflect what the task changed.
+ */
+function refreshMockRepo(project = getProject()) {
+  if (!project || state.projectId !== project.id) return;
+  renderAll();
+  toast(tx("Repository refreshed", "仓库已刷新"), "success");
 }
 
 function resetChat() {

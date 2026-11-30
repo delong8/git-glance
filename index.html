@@ -826,6 +826,13 @@ kbd {
 .btn.primary:hover { filter: brightness(1.05); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 22px rgba(100, 140, 255, 0.28); }
 .btn.primary:active { transform: translateY(0); }
 .btn.primary:disabled { opacity: 0.4; filter: none; transform: none; box-shadow: none; }
+.btn.danger {
+  color: var(--red-text-soft);
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.24);
+}
+.btn.danger:hover { background: rgba(239, 68, 68, 0.16); color: var(--red); }
+.btn.danger:disabled { opacity: 0.45; }
 .btn.ghost .count {
   display: grid;
   place-items: center;
@@ -2039,7 +2046,7 @@ kbd {
 .tags-list { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .tag-row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 62px 118px;
+  grid-template-columns: 32px minmax(0, 1fr) 62px auto;
   gap: 10px;
   align-items: center;
   min-height: 64px;
@@ -2155,6 +2162,26 @@ kbd {
 }
 .tag-action .ico { width: 13px; height: 13px; }
 .tag-action:hover { background: var(--fill-strong); color: var(--text); }
+.tag-checkout.tag-remove { color: var(--red-text-soft); }
+.tag-checkout.tag-remove:hover:not(:disabled) { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.24); color: var(--red-text-soft); }
+.modal.tag-remote-modal { width: min(440px, calc(100vw - 40px)); }
+.tag-remote-list { display: flex; flex-direction: column; gap: 8px; }
+.tag-remote-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--fill-soft);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.tag-remote-option:hover { background: var(--fill); border-color: var(--border-strong); }
+.tag-remote-option input { width: 14px; height: 14px; flex: none; accent-color: var(--accent); }
+.tag-remote-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tag-remote-name { font-size: 11px; font-weight: 600; color: var(--text); }
+.tag-remote-url { font-family: var(--mono); font-size: 9px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags-loading {
   display: flex;
   align-items: center;
@@ -4197,6 +4224,32 @@ select.input option { background: var(--bg-option); color: var(--text); }
         <p class="branch-create-hint" id="branchCreateHint">The new branch starts at the selected branch and is checked out immediately.</p>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ============================================================
+     Tag remote picker
+     ============================================================ -->
+<div class="backdrop" id="tagRemoteBackdrop" aria-hidden="true">
+  <div class="modal tag-remote-modal" role="dialog" aria-modal="true" aria-labelledby="tagRemoteTitle">
+    <header class="modal-head">
+      <div class="modal-icon" id="tagRemoteIcon"><svg class="ico"><use href="#i-upload"/></svg></div>
+      <div class="modal-title">
+        <h2 id="tagRemoteTitle">Push tag</h2>
+        <p id="tagRemoteSubtitle">Choose which remotes to push this tag to. All are selected by default.</p>
+      </div>
+      <button class="icon-btn modal-close" id="tagRemoteClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="tag-remote-list" id="tagRemoteList"></div>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn ghost" id="tagRemoteCancel">Cancel</button>
+      <div class="spacer"></div>
+      <button class="btn primary" id="tagRemoteConfirm">Push tag</button>
+    </footer>
   </div>
 </div>
 

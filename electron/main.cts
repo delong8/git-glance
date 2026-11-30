@@ -24,6 +24,7 @@ import type {
   GitSubmoduleInfo,
   GitTagCheckoutResult,
   GitTagInfo,
+  GitTagRemoveResult,
   GitWorktree,
   LlmSettings,
   PiSendResult,
@@ -497,6 +498,17 @@ function registerIpc(): void {
   ipcMain.handle('git:checkout-tag', wrapHandler(async (repoPath: unknown, tagName: unknown): Promise<GitTagCheckoutResult> => {
     const known = assertKnownRepo(repoPath);
     return git.checkoutTag(known, String(tagName || ''));
+  }));
+
+  ipcMain.handle('git:push-tag', wrapHandler(async (repoPath: unknown, tagName: unknown, remoteName: unknown): Promise<string> => {
+    const known = assertKnownRepo(repoPath);
+    return git.pushTag(known, String(tagName || ''), String(remoteName || ''));
+  }));
+
+  ipcMain.handle('git:remove-tag', wrapHandler(async (repoPath: unknown, tagName: unknown, remoteNames: unknown): Promise<GitTagRemoveResult> => {
+    const known = assertKnownRepo(repoPath);
+    const remotes = Array.isArray(remoteNames) ? remoteNames.map((remote) => String(remote || '')) : [];
+    return git.removeTag(known, String(tagName || ''), remotes);
   }));
 
   ipcMain.handle('repo:stashes', wrapHandler(async (repoPath: unknown): Promise<GitStashInfo[]> => {

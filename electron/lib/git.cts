@@ -22,6 +22,8 @@ import type {
   GitSubmoduleInfo,
   GitTagCheckoutResult,
   GitTagInfo,
+  GitTagRemoteResult,
+  GitTagRemoveResult,
   GitTreeNode,
   GitWorktree,
   PullStrategy,
@@ -655,6 +657,60 @@ export async function checkoutTag(repoPath: string, tagName: string): Promise<Gi
     head: tag.head,
     output: `${result.stdout || ''}${result.stderr || ''}`.trim()
   };
+}
+
+async function assertConfiguredRemote(repoPath: string, remoteName: string): Promise<void> {
+  const result = await runGit(repoPath, ['remote'], { allowFailure: true });
+  const names = result.failed ? [] : result.stdout.split('\n').map((name) => name.trim()).filter(Boolean);
+  if (!names.includes(remoteName)) throw new Error(`Unknown remote: ${remoteName}`);
+}
+
+async function assertLocalTag(repoPath: string, tagName: string): Promise<void> {
+  const exists = await runGit(repoPath, ['show-ref', '--verify', '--quiet', `refs/tags/${tagName}`], { allowFailure: true });
+  if (exists.failed) throw new Error(`Unknown tag: ${tagName}`);
+}
+
+/** Push one tag to one configured remote. */
+export async function pushTag(repoPath: string, tagName: string, remoteName: string): Promise<string> {
+  const name = tagName.trim();
+  const remote = remoteName.trim();
+  if (!name) throw new Error('Missing tag name');
+  if (!remote) throw new Error('Missing remote name');
+  await assertConfiguredRemote(repoPath, remote);
+  await assertLocalTag(repoPath, name);
+  const result = await runGit(repoPath, ['push', remote, `refs/tags/${name}:refs/tags/${name}`], {
+    timeout: 180_000,
+    allowFailure: true
+  });
+  const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+  if (result.failed) throw new Error(output || 'Git push failed');
+  return output;
+}
+
+/**
+ * Delete a tag locally and from the selected remotes.
+ * A remote that does not have the tag counts as already removed.
+ */
+export async function removeTag(repoPath: string, tagName: string, remoteNames: string[]): Promise<GitTagRemoveResult> {
+  const name = tagName.trim();
+  if (!name) throw new Error('Missing tag name');
+  await assertLocalTag(repoPath, name);
+  const remotes = [...new Set(remoteNames.map((remote) => remote.trim()).filter(Boolean))];
+  for (const remote of remotes) await assertConfiguredRemote(repoPath, remote);
+  const outcomes: GitTagRemoteResult[] = [];
+  for (const remote of remotes) {
+    const result = await runGit(repoPath, ['push', remote, `:refs/tags/${name}`], {
+      timeout: 180_000,
+      allowFailure: true
+    });
+    const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+    const alreadyGone = /remote ref does not exist/i.test(output);
+    outcomes.push(result.failed && !alreadyGone
+      ? { remote, ok: false, error: output || 'Git push failed' }
+      : { remote, ok: true });
+  }
+  await runGit(repoPath, ['tag', '-d', name], { timeout: 60_000 });
+  return { remotes: outcomes };
 }
 
 const STASH_FORMAT = ['%gd', '%H', '%gs', '%cr', '%ct', '%P', '%s'].join('%x00');

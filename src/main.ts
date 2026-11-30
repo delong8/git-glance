@@ -326,6 +326,7 @@ const state: AppState = {
   tagsError: null,
   tagsQuery: '',
   checkingOutTag: null,
+  tagAction: null,
   stashes: [],
   stashesLoading: false,
   stashesError: null,
@@ -937,6 +938,8 @@ async function loadRepo(repoPath: string | null | undefined, { initial = false }
     state.repo = prepareRepo(snapshot);
     resetChatHistoryPaging();
     resetHistorySearch();
+    state.tagAction = null;
+    closeTagRemoteDialog();
     state.repoError = null;
     document.body.classList.remove('no-repo');
     mergeSummaryFromSnapshot(snapshot);
@@ -1919,6 +1922,7 @@ async function loadRemotes(repoPath: string, { silent = false }: { silent?: bool
       state.remotesLoading = false;
       renderRemotes();
       if (state.activeTab === 'chat') renderChatHistory();
+      if (state.activeTab === 'tags') renderTags();
     }
   }
 }
@@ -2438,6 +2442,26 @@ function tagRowHTML(tag: GitTagInfo): string {
   const shortHead = tag.head ? tag.head.slice(0, 7) : '—';
   const checking = state.checkingOutTag === tag.name;
   const canCheckout = tag.targetType === 'commit';
+  const hasRemote = state.remotes.length > 0;
+  const busy = state.tagAction;
+  const pushBusy = busy?.kind === 'push' && busy.tagName === tag.name;
+  const removeBusy = busy?.kind === 'remove' && busy.tagName === tag.name;
+  const remotesError = !!state.remotesError;
+  const remotesReady = !state.remotesLoading && !remotesError;
+  const pushTitle = remotesError
+    ? 'Remotes unavailable'
+    : state.remotesLoading
+      ? 'Remotes are loading…'
+      : hasRemote
+        ? 'Push tag'
+        : 'No remotes configured';
+  const removeTitle = remotesError
+    ? 'Remotes unavailable'
+    : state.remotesLoading
+      ? 'Remotes are loading…'
+      : 'Remove tag';
+  const pushDisabled = !remotesReady || !hasRemote || !!busy || state.tagsLoading;
+  const removeDisabled = !remotesReady || !!busy || state.tagsLoading;
   return `<div class="tag-row${tag.atHead ? ' is-head' : ''}">
     <span class="tag-mark">${icon('tag')}</span>
     <div class="tag-main">
@@ -2454,7 +2478,9 @@ function tagRowHTML(tag: GitTagInfo): string {
     </div>
     <button class="tag-head" data-copy-sha="${esc(tag.head)}" title="Copy commit SHA">${esc(shortHead)}</button>
     <div class="tag-actions">
-      <button class="tag-checkout" data-tag-checkout="${esc(tag.name)}" title="${canCheckout ? 'Checkout tag' : 'Tag does not point to a commit'}"${!canCheckout || state.busyAction ? ' disabled' : ''}>${icon(checking ? 'refresh' : 'chevron-right', checking ? 'spin' : '')}${checking ? 'Checking out…' : 'Checkout'}</button>
+      <button class="tag-checkout" data-tag-checkout="${esc(tag.name)}" title="${canCheckout ? 'Checkout tag' : 'Tag does not point to a commit'}"${canCheckout && !busy && !state.busyAction ? '' : ' disabled'}>${icon(checking ? 'refresh' : 'chevron-right', checking ? 'spin' : '')}${checking ? 'Checking out…' : 'Checkout'}</button>
+      <button class="tag-checkout" data-tag-push="${esc(tag.name)}" title="${pushTitle}"${pushDisabled ? ' disabled' : ''}>${icon(pushBusy ? 'refresh' : 'upload', pushBusy ? 'spin' : '')}${pushBusy ? 'Pushing…' : 'Push'}</button>
+      <button class="tag-checkout tag-remove" data-tag-remove="${esc(tag.name)}" title="${removeTitle}"${removeDisabled ? ' disabled' : ''}>${icon(removeBusy ? 'refresh' : 'trash', removeBusy ? 'spin' : '')}${removeBusy ? 'Removing…' : 'Remove'}</button>
       <button class="tag-action" data-tag-copy="${esc(tag.name)}" title="Copy tag name" aria-label="Copy tag name">${icon('copy')}</button>
     </div>
   </div>`;
@@ -2555,6 +2581,180 @@ async function checkoutTagAction(tagName: string): Promise<void> {
     renderSummary();
     renderTags();
   }
+}
+
+type TagRemoteKind = 'push' | 'remove';
+
+interface TagRemoteDialogState {
+  kind: TagRemoteKind;
+  tagName: string;
+  selected: Set<string>;
+}
+
+let tagRemoteDialog: TagRemoteDialogState | null = null;
+let tagRemoteLastFocus: Element | null = null;
+
+function pushTagFromRow(tagName: string): void {
+  if (!state.repo || state.remotesLoading || state.tagAction || !tagName) return;
+  const remotes = state.remotes.map((remote) => remote.name);
+  if (!remotes.length) return;
+  if (remotes.length === 1) {
+    void pushTagToRemotes(tagName, remotes);
+    return;
+  }
+  openTagRemoteDialog('push', tagName);
+}
+
+function removeTagFromRow(tagName: string): void {
+  if (!state.repo || state.remotesLoading || state.tagAction || !tagName) return;
+  const remotes = state.remotes.map((remote) => remote.name);
+  if (remotes.length > 1) {
+    openTagRemoteDialog('remove', tagName);
+    return;
+  }
+  const target = remotes[0];
+  const message = target
+    ? (isChinese()
+      ? `删除标签“${tagName}”？这也会从 ${target} 删除。`
+      : `Remove tag “${tagName}” from GitGlance and ${target}?`)
+    : (isChinese() ? `删除标签“${tagName}”？` : `Remove tag “${tagName}”?`);
+  if (!window.confirm(message)) return;
+  void removeTagFromRemotes(tagName, target ? [target] : []);
+}
+
+async function pushTagToRemotes(tagName: string, remoteNames: string[]): Promise<void> {
+  const repoPath = state.repo?.path;
+  if (!repoPath || !tagName || state.tagAction || !remoteNames.length) return;
+  state.tagAction = { kind: 'push', tagName };
+  renderTags();
+  const pushed: string[] = [];
+  const failed: string[] = [];
+  try {
+    for (const remote of remoteNames) {
+      try {
+        await api.pushTag(repoPath, tagName, remote);
+        pushed.push(remote);
+      } catch {
+        failed.push(remote);
+      }
+    }
+  } finally {
+    if (state.repo?.path === repoPath) {
+      state.tagAction = null;
+      renderTags();
+    }
+  }
+  if (state.repo?.path !== repoPath) return;
+  if (!failed.length) {
+    toast(`Pushed tag ${tagName} to ${pushed.join(', ')}`, 'success');
+  } else if (pushed.length) {
+    toast(`Pushed tag ${tagName}, but failed on ${failed.join(', ')}`, 'warn');
+  } else {
+    toast(`Could not push tag ${tagName} to ${failed.join(', ')}`, 'warn');
+  }
+}
+
+async function removeTagFromRemotes(tagName: string, remoteNames: string[]): Promise<void> {
+  const repoPath = state.repo?.path;
+  if (!repoPath || !tagName || state.tagAction) return;
+  state.tagAction = { kind: 'remove', tagName };
+  renderTags();
+  try {
+    const result = await api.removeTag(repoPath, tagName, remoteNames);
+    if (state.repo?.path === repoPath) await refreshRepo({ silent: true });
+    const failed = result.remotes.filter((entry) => !entry.ok).map((entry) => entry.remote);
+    if (failed.length) {
+      toast(`Removed tag ${tagName}, but failed on ${failed.join(', ')}`, 'warn');
+    } else {
+      toast(remoteNames.length
+        ? `Removed tag ${tagName} from ${remoteNames.join(', ')}`
+        : `Removed tag ${tagName}`, 'info');
+    }
+  } catch (error) {
+    toast(errorText(error), 'warn');
+    if (state.repo?.path === repoPath) await refreshRepo({ silent: true });
+  } finally {
+    if (state.repo?.path === repoPath) {
+      state.tagAction = null;
+      renderTags();
+    }
+  }
+}
+
+function openTagRemoteDialog(kind: TagRemoteKind, tagName: string): void {
+  const remotes = state.remotes;
+  if (!remotes.length) return;
+  tagRemoteLastFocus = document.activeElement;
+  tagRemoteDialog = { kind, tagName, selected: new Set(remotes.map((remote) => remote.name)) };
+  const title = $('#tagRemoteTitle');
+  const subtitle = $('#tagRemoteSubtitle');
+  const iconUse = document.querySelector<SVGUseElement>('#tagRemoteIcon use');
+  const confirm = $<HTMLButtonElement>('#tagRemoteConfirm');
+  if (title) title.textContent = kind === 'push' ? 'Push tag' : 'Remove tag';
+  if (subtitle) {
+    subtitle.textContent = kind === 'push'
+      ? 'Choose which remotes to push this tag to. All are selected by default.'
+      : 'Choose which remotes to delete this tag from. All are selected by default. The local tag is removed too.';
+  }
+  if (iconUse) iconUse.setAttribute('href', kind === 'push' ? '#i-upload' : '#i-trash');
+  if (confirm) {
+    confirm.textContent = kind === 'push' ? 'Push tag' : 'Remove tag';
+    confirm.className = kind === 'push' ? 'btn primary' : 'btn danger';
+  }
+  renderTagRemoteOptions();
+  const backdrop = $('#tagRemoteBackdrop');
+  if (backdrop) {
+    backdrop.classList.add('is-open');
+    backdrop.setAttribute('aria-hidden', 'false');
+  }
+  window.setTimeout(() => {
+    $('#tagRemoteList input')?.focus();
+  }, 70);
+}
+
+function renderTagRemoteOptions(): void {
+  const list = $('#tagRemoteList');
+  if (!list || !tagRemoteDialog) return;
+  list.innerHTML = state.remotes.map((remote) => `<label class="tag-remote-option">
+      <input type="checkbox" data-tag-remote="${esc(remote.name)}"${tagRemoteDialog?.selected.has(remote.name) ? ' checked' : ''}>
+      <span class="tag-remote-text">
+        <span class="tag-remote-name">${esc(remote.name)}</span>
+        <span class="tag-remote-url">${esc(remote.pushUrl || remote.fetchUrl)}</span>
+      </span>
+    </label>`).join('');
+  updateTagRemoteConfirm();
+}
+
+function updateTagRemoteConfirm(): void {
+  const confirm = $<HTMLButtonElement>('#tagRemoteConfirm');
+  if (!confirm || !tagRemoteDialog) return;
+  confirm.disabled = tagRemoteDialog.kind === 'push' && tagRemoteDialog.selected.size === 0;
+}
+
+function closeTagRemoteDialog(): void {
+  tagRemoteDialog = null;
+  const backdrop = $('#tagRemoteBackdrop');
+  if (backdrop) {
+    backdrop.classList.remove('is-open');
+    backdrop.setAttribute('aria-hidden', 'true');
+  }
+  const list = $('#tagRemoteList');
+  if (list) list.innerHTML = '';
+  if (tagRemoteLastFocus && 'focus' in tagRemoteLastFocus) {
+    (tagRemoteLastFocus as HTMLElement).focus();
+  }
+  tagRemoteLastFocus = null;
+}
+
+function confirmTagRemoteDialog(): void {
+  const dialog = tagRemoteDialog;
+  if (!dialog) return;
+  const selected = [...dialog.selected];
+  const kind = dialog.kind;
+  const tagName = dialog.tagName;
+  closeTagRemoteDialog();
+  if (kind === 'push') void pushTagToRemotes(tagName, selected);
+  else void removeTagFromRemotes(tagName, selected);
 }
 
 /* ============================================================
@@ -5789,6 +5989,18 @@ function bindStaticEvents(): void {
 
   $('#tagsList')?.addEventListener('click', (event) => {
     const target = eventTarget(event);
+    const push = target?.closest<HTMLElement>('[data-tag-push]');
+    if (push) {
+      event.preventDefault();
+      pushTagFromRow(push.dataset.tagPush || '');
+      return;
+    }
+    const remove = target?.closest<HTMLElement>('[data-tag-remove]');
+    if (remove) {
+      event.preventDefault();
+      removeTagFromRow(remove.dataset.tagRemove || '');
+      return;
+    }
     const checkout = target?.closest<HTMLElement>('[data-tag-checkout]');
     if (checkout) {
       event.preventDefault();
@@ -5909,6 +6121,21 @@ function bindStaticEvents(): void {
   $('#branchClose')?.addEventListener('click', closeBranchModal);
   $<HTMLElement>('#branchBackdrop')!?.addEventListener('click', (event) => {
     if (event.target === $<HTMLElement>('#branchBackdrop')!) closeBranchModal();
+  });
+
+  $('#tagRemoteClose')?.addEventListener('click', closeTagRemoteDialog);
+  $('#tagRemoteCancel')?.addEventListener('click', closeTagRemoteDialog);
+  $('#tagRemoteConfirm')?.addEventListener('click', confirmTagRemoteDialog);
+  $<HTMLElement>('#tagRemoteBackdrop')!?.addEventListener('click', (event) => {
+    if (event.target === $<HTMLElement>('#tagRemoteBackdrop')!) closeTagRemoteDialog();
+  });
+  $('#tagRemoteList')?.addEventListener('change', (event) => {
+    const input = eventTarget(event)?.closest<HTMLInputElement>('[data-tag-remote]');
+    if (!input || !tagRemoteDialog) return;
+    const remote = input.dataset.tagRemote || '';
+    if (input.checked) tagRemoteDialog.selected.add(remote);
+    else tagRemoteDialog.selected.delete(remote);
+    updateTagRemoteConfirm();
   });
   $('#branchFilter')?.addEventListener('input', () => {
     state.branchModalQuery = $<HTMLInputElement>('#branchFilter')?.value || '';
@@ -6065,6 +6292,7 @@ function bindStaticEvents(): void {
     const modalOpen = $<HTMLElement>('#settingsBackdrop')!?.classList.contains('is-open');
     const aboutOpen = $<HTMLElement>('#aboutBackdrop')!?.classList.contains('is-open');
     const branchOpen = $<HTMLElement>('#branchBackdrop')!?.classList.contains('is-open');
+    const tagRemoteOpen = $<HTMLElement>('#tagRemoteBackdrop')!?.classList.contains('is-open');
     const actionOpen = $<HTMLElement>('#commitActionBackdrop')!?.classList.contains('is-open');
     const menu = $<HTMLElement>('#commitMenu');
     const menuOpen = !!menu && !menu.hidden;
@@ -6082,6 +6310,11 @@ function bindStaticEvents(): void {
       if (branchOpen) {
         event.preventDefault();
         closeBranchModal();
+        return;
+      }
+      if (tagRemoteOpen) {
+        event.preventDefault();
+        closeTagRemoteDialog();
         return;
       }
       if (aboutOpen) {
@@ -6102,6 +6335,9 @@ function bindStaticEvents(): void {
       } else if (branchOpen) {
         event.preventDefault();
         void createBranchFromModal();
+      } else if (tagRemoteOpen) {
+        event.preventDefault();
+        confirmTagRemoteDialog();
       } else if (modalOpen) {
         event.preventDefault();
         saveSettings();

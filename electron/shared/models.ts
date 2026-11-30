@@ -70,6 +70,17 @@ export interface GitTagCheckoutResult {
   output: string;
 }
 
+/** Outcome of deleting a tag from one configured remote. */
+export interface GitTagRemoteResult {
+  remote: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface GitTagRemoveResult {
+  remotes: GitTagRemoteResult[];
+}
+
 export type StashAction = 'apply' | 'pop' | 'drop';
 
 /** How `git reset` moves the current branch. */

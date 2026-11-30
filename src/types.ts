@@ -122,6 +122,7 @@ export interface AppState {
   tagsError: string | null;
   tagsQuery: string;
   checkingOutTag: string | null;
+  tagAction: { kind: 'push' | 'remove'; tagName: string } | null;
   stashes: GitStashInfo[];
   stashesLoading: boolean;
   stashesError: string | null;

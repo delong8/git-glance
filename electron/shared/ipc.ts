@@ -13,6 +13,7 @@ import type {
   GitSubmoduleInfo,
   GitTagCheckoutResult,
   GitTagInfo,
+  GitTagRemoveResult,
   GitWorktree,
   RepoStatistics,
   StashAction,
@@ -97,6 +98,8 @@ export interface GitGlanceApi {
   stashChanges: (repoPath: string) => Promise<string>;
   getTags: (repoPath: string) => Promise<GitTagInfo[]>;
   checkoutTag: (repoPath: string, tagName: string) => Promise<GitTagCheckoutResult>;
+  pushTag: (repoPath: string, tagName: string, remoteName: string) => Promise<string>;
+  removeTag: (repoPath: string, tagName: string, remoteNames: string[]) => Promise<GitTagRemoveResult>;
   getStashes: (repoPath: string) => Promise<GitStashInfo[]>;
   runStashAction: (repoPath: string, ref: string, action: StashAction) => Promise<string>;
   getLfsReport: (repoPath: string) => Promise<GitLfsReport>;

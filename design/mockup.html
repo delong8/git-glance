@@ -888,6 +888,13 @@ kbd {
 .btn.primary:hover { filter: brightness(1.05); transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 8px 22px rgba(100, 140, 255, 0.28); }
 .btn.primary:active { transform: translateY(0); }
 .btn.primary:disabled { opacity: 0.4; filter: none; transform: none; box-shadow: none; }
+.btn.danger {
+  color: var(--red-text-soft);
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.24);
+}
+.btn.danger:hover { background: rgba(239, 68, 68, 0.16); color: var(--red); }
+.btn.danger:disabled { opacity: 0.45; }
 .btn.ghost .count {
   display: grid;
   place-items: center;
@@ -2101,7 +2108,7 @@ kbd {
 .tags-list { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .tag-row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 62px 118px;
+  grid-template-columns: 32px minmax(0, 1fr) 62px auto;
   gap: 10px;
   align-items: center;
   min-height: 64px;
@@ -2217,6 +2224,26 @@ kbd {
 }
 .tag-action .ico { width: 13px; height: 13px; }
 .tag-action:hover { background: var(--fill-strong); color: var(--text); }
+.tag-checkout.tag-remove { color: var(--red-text-soft); }
+.tag-checkout.tag-remove:hover:not(:disabled) { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.24); color: var(--red-text-soft); }
+.modal.tag-remote-modal { width: min(440px, calc(100vw - 40px)); }
+.tag-remote-list { display: flex; flex-direction: column; gap: 8px; }
+.tag-remote-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--fill-soft);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.tag-remote-option:hover { background: var(--fill); border-color: var(--border-strong); }
+.tag-remote-option input { width: 14px; height: 14px; flex: none; accent-color: var(--accent); }
+.tag-remote-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tag-remote-name { font-size: 11px; font-weight: 600; color: var(--text); }
+.tag-remote-url { font-family: var(--mono); font-size: 9px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags-loading {
   display: flex;
   align-items: center;
@@ -4252,6 +4279,32 @@ select.input option { background: var(--bg-option); color: var(--text); }
 </div>
 
 <!-- ============================================================
+     Tag remote picker
+     ============================================================ -->
+<div class="backdrop" id="tagRemoteBackdrop" aria-hidden="true">
+  <div class="modal tag-remote-modal" role="dialog" aria-modal="true" aria-labelledby="tagRemoteTitle">
+    <header class="modal-head">
+      <div class="modal-icon" id="tagRemoteIcon"><svg class="ico"><use href="#i-upload"/></svg></div>
+      <div class="modal-title">
+        <h2 id="tagRemoteTitle">Push tag</h2>
+        <p id="tagRemoteSubtitle">Choose which remotes to push this tag to. All are selected by default.</p>
+      </div>
+      <button class="icon-btn modal-close" id="tagRemoteClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="tag-remote-list" id="tagRemoteList"></div>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn ghost" id="tagRemoteCancel">Cancel</button>
+      <div class="spacer"></div>
+      <button class="btn primary" id="tagRemoteConfirm">Push tag</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================================================
      Settings modal
      ============================================================ -->
 <div class="backdrop" id="settingsBackdrop" aria-hidden="true">
@@ -6213,6 +6266,8 @@ const state = {
   contextCommit: null,
   commitAction: null,
   commitActionBusy: false,
+  tagAction: null,
+  tagRemoteAction: null,
   historyLoading: false,
   historyError: null,
   historySeq: 0,
@@ -6437,6 +6492,12 @@ const ZH = {
   "Remotes could not be loaded": "无法加载远程",
   "Remotes unavailable": "远程不可用",
   "No remotes configured": "未配置远程",
+  "Push tag": "推送标签",
+  "Remove tag": "删除标签",
+  "Remove": "删除",
+  "Removing…": "正在删除…",
+  "Choose which remotes to push this tag to. All are selected by default.": "选择要将此标签推送到的远程。默认选中所有远程。",
+  "Choose which remotes to delete this tag from. All are selected by default. The local tag is removed too.": "选择要从哪些远程删除此标签。默认选中所有远程，本地标签也会被删除。",
   "This repository has no remotes. Add one with git remote add, then refresh.": "此仓库未配置远程。使用 git remote add 添加一个，然后刷新。",
   "No matching remotes": "没有匹配的远程",
   "Remote URL copied to clipboard": "远程 URL 已复制到剪贴板",
@@ -6933,6 +6994,13 @@ const ZH_PATTERNS = [
   [/^(\d+) staged and ready to review$/, (m) => `${m[1]} 个已暂存，可以审阅`],
   [/^Commit (\d+) files?$/, (m) => `提交 ${m[1]} 个文件`],
   [/^Committed (.+) to (.+)$/, (m) => `已将 ${m[1]} 提交到 ${m[2]}`],
+  [/^Pushed tag (.+) to (.+)$/, (m) => `已将标签 ${m[1]} 推送到 ${m[2]}`],
+  [/^Could not push tag (.+) to (.+)$/, (m) => `无法将标签 ${m[1]} 推送到 ${m[2]}`],
+  [/^Pushed tag (.+), but failed on (.+)$/, (m) => `已推送标签 ${m[1]}，但在 ${m[2]} 上失败`],
+  [/^Removed tag (.+)$/, (m) => `已删除标签 ${m[1]}`],
+  [/^Removed tag (.+) from (.+)$/, (m) => `已从 ${m[2]} 删除标签 ${m[1]}`],
+  [/^Could not delete tag (.+) from (.+)$/, (m) => `无法从 ${m[2]} 删除标签 ${m[1]}`],
+  [/^Removed tag (.+), but failed on (.+)$/, (m) => `已删除标签 ${m[1]}，但在 ${m[2]} 上失败`],
   [/^Fetched (.+) · (\d+) commits? behind$/, (m) => `已获取 ${m[1]} · 落后 ${m[2]} 个提交`],
   [/^Fetched (.+) · up to date$/, (m) => `已获取 ${m[1]} · 已同步`],
   [/^Already up to date with (.+)$/, (m) => `已与 ${m[1]} 同步`],
@@ -8694,6 +8762,12 @@ function tagRowHTML(tag) {
     : "";
   const shortHead = tag.head ? tag.head.slice(0, 7) : "—";
   const canCheckout = tag.targetType === "commit";
+  const remotes = getProjectRemotes();
+  const hasRemote = remotes.length > 0;
+  const busy = state.tagAction;
+  const pushBusy = busy && busy.kind === "push" && busy.tagName === tag.name;
+  const removeBusy = busy && busy.kind === "remove" && busy.tagName === tag.name;
+  const pushTitle = hasRemote ? "Push tag" : "No remotes configured";
   return `<div class="tag-row${tag.atHead ? " is-head" : ""}">
     <span class="tag-mark">${icon("tag")}</span>
     <div class="tag-main">
@@ -8710,7 +8784,9 @@ function tagRowHTML(tag) {
     </div>
     <button class="tag-head" data-copy-sha="${esc(tag.head)}" title="Copy commit SHA">${esc(shortHead)}</button>
     <div class="tag-actions">
-      <button class="tag-checkout" data-tag-checkout="${esc(tag.name)}" title="${canCheckout ? "Checkout tag" : "Tag does not point to a commit"}"${canCheckout ? "" : " disabled"}>${icon("chevron-right")}Checkout</button>
+      <button class="tag-checkout" data-tag-checkout="${esc(tag.name)}" title="${canCheckout ? "Checkout tag" : "Tag does not point to a commit"}"${canCheckout && !busy ? "" : " disabled"}>${icon("chevron-right")}Checkout</button>
+      <button class="tag-checkout" data-tag-push="${esc(tag.name)}" title="${pushTitle}"${hasRemote && !busy ? "" : " disabled"}>${icon(pushBusy ? "refresh" : "upload", pushBusy ? "spin" : "")}${pushBusy ? "Pushing…" : "Push"}</button>
+      <button class="tag-checkout tag-remove" data-tag-remove="${esc(tag.name)}" title="Remove tag"${busy ? " disabled" : ""}>${icon(removeBusy ? "refresh" : "trash", removeBusy ? "spin" : "")}${removeBusy ? "Removing…" : "Remove"}</button>
       <button class="tag-action" data-tag-copy="${esc(tag.name)}" title="Copy tag name" aria-label="Copy tag name">${icon("copy")}</button>
     </div>
   </div>`;
@@ -8766,6 +8842,150 @@ function checkoutTagAction(tagName) {
     return;
   }
   toast(`Checked out tag ${tag.name}`, "success");
+}
+
+let tagRemoteLastFocus = null;
+
+function requestTagPush(tagName) {
+  const remotes = getProjectRemotes();
+  if (!remotes.length || state.tagAction) return;
+  if (remotes.length === 1) {
+    runMockTagPush(tagName, [remotes[0].name]);
+    return;
+  }
+  openTagRemoteDialog("push", tagName);
+}
+
+function requestTagRemove(tagName) {
+  if (state.tagAction) return;
+  const remotes = getProjectRemotes();
+  if (remotes.length > 1) {
+    openTagRemoteDialog("remove", tagName);
+    return;
+  }
+  const target = remotes[0] ? remotes[0].name : null;
+  const zh = state.language === "zh-CN";
+  const message = target
+    ? (zh ? `删除标签“${tagName}”？这也会从 ${target} 删除。` : `Remove tag “${tagName}” from GitGlance and ${target}?`)
+    : (zh ? `删除标签“${tagName}”？` : `Remove tag “${tagName}”?`);
+  if (!window.confirm(message)) return;
+  runMockTagRemove(tagName, target ? [target] : []);
+}
+
+function runMockTagPush(tagName, remoteNames) {
+  if (!remoteNames.length || state.tagAction) return;
+  state.tagAction = { kind: "push", tagName };
+  renderTags();
+  window.setTimeout(() => {
+    state.tagAction = null;
+    renderTags();
+    toast(`Pushed tag ${tagName} to ${remoteNames.join(", ")}`, "success");
+  }, 420);
+}
+
+function runMockTagRemove(tagName, remoteNames) {
+  if (state.tagAction) return;
+  state.tagAction = { kind: "remove", tagName };
+  renderTags();
+  window.setTimeout(() => {
+    const removed = removeTagFromMock(tagName);
+    state.tagAction = null;
+    renderTags();
+    if (!removed) {
+      toast("Unknown tag", "warn");
+      return;
+    }
+    renderChatHistory();
+    toast(remoteNames.length
+      ? `Removed tag ${tagName} from ${remoteNames.join(", ")}`
+      : `Removed tag ${tagName}`, "info");
+  }, 420);
+}
+
+function removeTagFromMock(tagName) {
+  const project = getProject();
+  const tags = getProjectTags();
+  if (!tags.some((tag) => tag.name === tagName)) return false;
+  TAGS[project.id] = tags.filter((tag) => tag.name !== tagName);
+  project.history.forEach((commit) => {
+    if (Array.isArray(commit.refs)) commit.refs = commit.refs.filter((ref) => ref !== tagName);
+  });
+  return true;
+}
+
+function openTagRemoteDialog(kind, tagName) {
+  const remotes = getProjectRemotes();
+  if (!remotes.length) return;
+  tagRemoteLastFocus = document.activeElement;
+  state.tagRemoteAction = { kind, tagName, selected: new Set(remotes.map((remote) => remote.name)) };
+  const title = $("#tagRemoteTitle");
+  const subtitle = $("#tagRemoteSubtitle");
+  const iconUse = document.querySelector("#tagRemoteIcon use");
+  const confirm = $("#tagRemoteConfirm");
+  if (title) title.textContent = kind === "push" ? "Push tag" : "Remove tag";
+  if (subtitle) {
+    subtitle.textContent = kind === "push"
+      ? "Choose which remotes to push this tag to. All are selected by default."
+      : "Choose which remotes to delete this tag from. All are selected by default. The local tag is removed too.";
+  }
+  if (iconUse) iconUse.setAttribute("href", kind === "push" ? "#i-upload" : "#i-trash");
+  if (confirm) {
+    confirm.textContent = kind === "push" ? "Push tag" : "Remove tag";
+    confirm.className = kind === "push" ? "btn primary" : "btn danger";
+  }
+  renderTagRemoteList();
+  const backdrop = $("#tagRemoteBackdrop");
+  backdrop.classList.add("is-open");
+  backdrop.setAttribute("aria-hidden", "false");
+  window.setTimeout(() => {
+    const first = $("#tagRemoteList input");
+    if (first) first.focus({ preventScroll: true });
+  }, 70);
+}
+
+function renderTagRemoteList() {
+  const action = state.tagRemoteAction;
+  const list = $("#tagRemoteList");
+  if (!action || !list) return;
+  list.innerHTML = getProjectRemotes().map((remote) => `<label class="tag-remote-option">
+      <input type="checkbox" data-tag-remote="${esc(remote.name)}"${action.selected.has(remote.name) ? " checked" : ""}>
+      <span class="tag-remote-text">
+        <span class="tag-remote-name">${esc(remote.name)}</span>
+        <span class="tag-remote-url">${esc(remote.pushUrl || remote.fetchUrl)}</span>
+      </span>
+    </label>`).join("");
+  updateTagRemoteConfirm();
+}
+
+function updateTagRemoteConfirm() {
+  const action = state.tagRemoteAction;
+  const confirm = $("#tagRemoteConfirm");
+  if (!action || !confirm) return;
+  confirm.disabled = action.kind === "push" && action.selected.size === 0;
+}
+
+function closeTagRemoteDialog() {
+  state.tagRemoteAction = null;
+  const backdrop = $("#tagRemoteBackdrop");
+  if (backdrop) {
+    backdrop.classList.remove("is-open");
+    backdrop.setAttribute("aria-hidden", "true");
+  }
+  const list = $("#tagRemoteList");
+  if (list) list.innerHTML = "";
+  if (tagRemoteLastFocus && tagRemoteLastFocus.focus) tagRemoteLastFocus.focus();
+  tagRemoteLastFocus = null;
+}
+
+function confirmTagRemoteDialog() {
+  const action = state.tagRemoteAction;
+  if (!action) return;
+  const selected = [...action.selected];
+  const kind = action.kind;
+  const tagName = action.tagName;
+  closeTagRemoteDialog();
+  if (kind === "push") runMockTagPush(tagName, selected);
+  else runMockTagRemove(tagName, selected);
 }
 
 /* ============================================================
@@ -10196,6 +10416,8 @@ function selectProject(id) {
     historySearch.value = "";
     syncSearchUI($("#chatHistorySearchWrap"), historySearch);
   }
+  state.tagAction = null;
+  if (state.tagRemoteAction) closeTagRemoteDialog();
   state.fileQuery = "";
   state.worktreesQuery = "";
   state.remotesQuery = "";
@@ -11021,6 +11243,16 @@ function init() {
 
   // Tag actions
   $("#tagsList").addEventListener("click", (e) => {
+    const push = e.target.closest("[data-tag-push]");
+    if (push) {
+      requestTagPush(push.dataset.tagPush);
+      return;
+    }
+    const remove = e.target.closest("[data-tag-remove]");
+    if (remove) {
+      requestTagRemove(remove.dataset.tagRemove);
+      return;
+    }
     const checkout = e.target.closest("[data-tag-checkout]");
     if (checkout) {
       checkoutTagAction(checkout.dataset.tagCheckout);
@@ -11215,6 +11447,22 @@ function init() {
   $("#branchBackdrop").addEventListener("click", (e) => {
     if (e.target === $("#branchBackdrop")) closeBranchModal();
   });
+
+  // Tag remote picker
+  $("#tagRemoteClose").addEventListener("click", closeTagRemoteDialog);
+  $("#tagRemoteCancel").addEventListener("click", closeTagRemoteDialog);
+  $("#tagRemoteConfirm").addEventListener("click", confirmTagRemoteDialog);
+  $("#tagRemoteBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("#tagRemoteBackdrop")) closeTagRemoteDialog();
+  });
+  $("#tagRemoteList").addEventListener("change", (e) => {
+    const input = e.target.closest("[data-tag-remote]");
+    const action = state.tagRemoteAction;
+    if (!input || !action) return;
+    if (input.checked) action.selected.add(input.dataset.tagRemote);
+    else action.selected.delete(input.dataset.tagRemote);
+    updateTagRemoteConfirm();
+  });
   $("#branchFilter").addEventListener("input", (e) => {
     state.branchModalQuery = e.target.value;
     renderBranchModal();
@@ -11267,6 +11515,7 @@ function init() {
     const settingsOpen = $("#settingsBackdrop").classList.contains("is-open");
     const aboutOpen = $("#aboutBackdrop").classList.contains("is-open");
     const branchOpen = $("#branchBackdrop").classList.contains("is-open");
+    const tagRemoteOpen = $("#tagRemoteBackdrop").classList.contains("is-open");
     const actionOpen = $("#commitActionBackdrop").classList.contains("is-open");
     const menuOpen = !$("#commitMenu").hidden;
     if ((e.metaKey || e.ctrlKey) && e.key === ",") {
@@ -11290,6 +11539,11 @@ function init() {
         closeBranchModal();
         return;
       }
+      if (tagRemoteOpen) {
+        e.preventDefault();
+        closeTagRemoteDialog();
+        return;
+      }
       if (aboutOpen) {
         e.preventDefault();
         closeAbout();
@@ -11308,6 +11562,9 @@ function init() {
       } else if (branchOpen) {
         e.preventDefault();
         createBranchFromModal();
+      } else if (tagRemoteOpen) {
+        e.preventDefault();
+        confirmTagRemoteDialog();
       } else if (settingsOpen) {
         e.preventDefault();
         saveSettings();

@@ -2868,6 +2868,26 @@ kbd {
 .chat-history-row.is-selected { background: rgba(124, 156, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(124, 156, 255, 0.15); }
 .chat-history-row.is-selected:hover { background: rgba(124, 156, 255, 0.125); }
 .chat-history-row.is-selected .chat-history-msg { color: var(--text); }
+.chat-history-worktree .worktree-label { color: var(--text); font-weight: 550; }
+.chat-history-worktree.is-selected { background: rgba(124, 156, 255, 0.07); box-shadow: inset 0 0 0 1px rgba(124, 156, 255, 0.22); }
+.chat-history-worktree.is-selected:hover { background: rgba(124, 156, 255, 0.095); }
+.worktree-label { min-width: 0; font-size: 10.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.worktree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 15px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px dashed rgba(124, 156, 255, 0.5);
+  background: rgba(124, 156, 255, 0.08);
+  color: var(--accent);
+  font-size: 8px;
+  font-weight: 600;
+}
+.worktree-chip .ico { width: 9px; height: 9px; }
+.chat-history-worktree .chat-history-file-count { font-family: var(--mono); font-size: 8px; color: var(--text-4); }
 .chat-history-graph { width: 48px; flex: none; display: flex; align-items: center; align-self: stretch; min-height: 44px; }
 .chat-history-graph svg { width: 100%; height: 100%; overflow: visible; }
 .chat-history-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -6472,6 +6492,8 @@ const ZH = {
   "Pull": "拉取",
   "Push": "推送",
   "Working tree": "工作区",
+  "Uncommitted changes": "未提交的更改",
+  "Show the uncommitted working tree changes": "显示未提交的工作区更改",
   "Chat": "对话",
   "File tree": "文件树",
   "History": "历史",
@@ -8286,7 +8308,7 @@ function computeGraph(commits) {
   return rows;
 }
 
-function graphSVG(row, isHead, commit, simple = false) {
+function graphSVG(row, isHead, commit, simple = false, worktreeTop = false) {
   const H = 58, midY = 29;
   const x = (lane) => 16 + lane * 17;
   const color = laneColor(row.nodeLane);
@@ -8308,7 +8330,9 @@ function graphSVG(row, isHead, commit, simple = false) {
     s += `<path d="M${x(lane)} 0C${x(lane)} 15 ${x(row.nodeLane)} 14 ${x(row.nodeLane)} ${midY}" stroke="${laneColor(lane)}" stroke-opacity=".8" stroke-width="2" fill="none"/>`;
   });
   if (!row.fresh) {
-    s += `<path d="M${x(row.nodeLane)} 0V${midY}" stroke="${laneColor(row.nodeLane)}" stroke-width="2"/>`;
+    s += worktreeTop
+      ? `<path d="M${x(row.nodeLane)} 0V${midY}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 3"/>`
+      : `<path d="M${x(row.nodeLane)} 0V${midY}" stroke="${laneColor(row.nodeLane)}" stroke-width="2"/>`;
   }
   if (row.nodeContinues) {
     s += `<path d="M${x(row.nodeLane)} ${midY}V${H}" stroke="${laneColor(row.nodeLane)}" stroke-width="2"/>`;
@@ -8325,6 +8349,43 @@ function graphSVG(row, isHead, commit, simple = false) {
     s += `<circle cx="${x(row.nodeLane)}" cy="${midY}" r="4.4" fill="${color}" stroke="var(--bg-main)" stroke-width="1.5"/>`;
   }
   return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`;
+}
+
+/* The mock "working tree" node sits above the newest commit while the repository
+   is dirty, letting the History column switch between commits and uncommitted work. */
+function chatWorktreeGraphSVG(row) {
+  const H = 58, midY = 29;
+  const x = 16 + row.nodeLane * 17;
+  let s = "";
+  if (row.nodeContinues) {
+    s += `<path d="M${x} ${midY}V${H}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 3"/>`;
+  }
+  s += `<circle cx="${x}" cy="${midY}" r="9" fill="var(--accent)" opacity=".14"/>`;
+  s += `<circle cx="${x}" cy="${midY}" r="4.4" fill="var(--bg-main)" stroke="var(--accent)" stroke-width="2" stroke-dasharray="2.2 2"/>`;
+  return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`;
+}
+
+function chatWorktreeRowHTML(project, row) {
+  const stats = projectFileStats(project);
+  const selected = state.chatCommitSha == null;
+  const diff = stats.adds || stats.dels
+    ? `<span class="chat-history-stats"><span class="diff-add">+${stats.adds}</span><span class="diff-del">−${stats.dels}</span></span>`
+    : "";
+  return `<div class="chat-history-row chat-history-worktree${selected ? " is-selected" : ""}" data-worktree-node="true" title="Show the uncommitted working tree changes" aria-selected="${selected}">
+    <div class="chat-history-graph">${chatWorktreeGraphSVG(row)}</div>
+    <div class="chat-history-main">
+      <div class="chat-history-msg-line">
+        <span class="worktree-chip">${icon("file-code")}Working tree</span>
+        <span class="worktree-label">Uncommitted changes</span>
+      </div>
+      <div class="chat-history-meta">
+        <span class="chat-history-when">just now</span>
+        <span>·</span>
+        <span class="chat-history-file-count">${plural(stats.total, "changed file")}</span>
+        ${diff}
+      </div>
+    </div>
+  </div>`;
 }
 
 function refPill(ref) {
@@ -9995,10 +10056,16 @@ function renderChatHistory() {
     renderChatHistoryFoot();
     return;
   }
-  const rows = query ? null : computeGraph(project.history);
+  const showWorktree = !query && project.files.length > 0;
+  const graphCommits = showWorktree
+    ? [{ sha: "__worktree__", parents: [project.history[0].sha], merge: false }, ...project.history]
+    : project.history;
+  const graphRows = query ? null : computeGraph(graphCommits);
+  const rowOffset = showWorktree ? 1 : 0;
   const remoteNames = getProjectRemotes().map((remote) => remote.name);
   const scrollTop = list.scrollTop;
-  list.innerHTML = project.history.map((commit, index) => {
+  const worktreeHTML = showWorktree ? chatWorktreeRowHTML(project, graphRows[0]) : "";
+  list.innerHTML = worktreeHTML + project.history.map((commit, index) => {
     if (query && !historyMatchesQuery(commit, query)) return "";
     const isHead = index === 0;
     const refNames = (commit.refs || [])
@@ -10011,7 +10078,7 @@ function renderChatHistory() {
     const isRoot = !(commit.parents && commit.parents.length) && index === project.history.length - 1;
     const isSelected = state.chatCommitSha === commit.sha;
     return `<div class="chat-history-row${isHead ? " is-head" : ""}${isSelected ? " is-selected" : ""}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || "").slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}" aria-selected="${isSelected}">
-      ${query ? "" : `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>`}
+      ${query ? "" : `<div class="chat-history-graph">${graphSVG(graphRows[index + rowOffset], isHead, commit, false, showWorktree && index === 0)}</div>`}
       <div class="chat-history-main">
         ${stackedRefs ? `<div class="chat-history-refs-line">${refs}</div>` : ""}
         <div class="chat-history-msg-line">
@@ -10343,6 +10410,11 @@ function exitChatCommitMode() {
   $("#chatChanges").scrollTop = 0;
   renderChatHistory();
   renderChatSide();
+}
+
+function selectChatWorktree() {
+  if (!state.chatCommitSha) return;
+  exitChatCommitMode();
 }
 
 function renderChatDetail() {
@@ -11170,6 +11242,10 @@ function init() {
   $("#chatHistoryList").addEventListener("click", (e) => {
     if (e.target.closest("[data-load-older-history]")) {
       loadOlderChatHistory();
+      return;
+    }
+    if (e.target.closest("[data-worktree-node]")) {
+      selectChatWorktree();
       return;
     }
     const hash = e.target.closest("[data-copy-sha]");

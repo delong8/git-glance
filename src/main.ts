@@ -4262,13 +4262,12 @@ async function loadOlderHistory(): Promise<void> {
       renderChatHistory();
     } else {
       const rows = computeGraph(repo.history);
-      const remoteNames = state.remotes.map((remote) => remote.name);
       const list = $('#chatHistoryList');
       if (list) {
         guardHistoryScroll();
         $('#chatHistoryFoot')?.remove();
         list.insertAdjacentHTML('beforeend', fresh
-          .map((commit, index) => chatHistoryRowHTML(commit, start + index, rows, repo, remoteNames))
+          .map((commit, index) => chatHistoryRowHTML(commit, start + index, rows, repo))
           .join(''));
       }
       updateChatHistorySub();
@@ -4285,10 +4284,11 @@ async function loadOlderHistory(): Promise<void> {
   maybeLoadOlderHistory();
 }
 
-function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, remoteNames: string[], showGraph = true, worktreeTop = false): string {
+function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, showGraph = true, worktreeTop = false): string {
   const isHead = !!repo.headSha && (commit.sha === repo.headSha || commit.sha.startsWith(repo.headSha));
-  const refNames = (commit.refs || [])
-    .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith('/HEAD'));
+  // Every branch marker is shown, including remote-tracking refs; only the
+  // `origin/HEAD -> origin/main` symref alias is redundant.
+  const refNames = (commit.refs || []).filter((ref) => !ref.endsWith('/HEAD'));
   const refs = refNames.map(refPill).join('');
   const stackedRefs = refNames.length > 2;
   const stats = commit.stats && (commit.stats[0] || commit.stats[1])
@@ -4394,12 +4394,11 @@ function renderChatHistory(): void {
   };
   const rows = query ? [] : computeGraph(showWorktree ? [worktreeCommit, ...commits] : commits);
   const rowOffset = showWorktree ? 1 : 0;
-  const remoteNames = state.remotes.map((remote) => remote.name);
   const scrollTop = list.scrollTop;
   guardHistoryScroll();
   const worktreeHTML = showWorktree ? chatWorktreeRowHTML(repo, rows[0]) : '';
   list.innerHTML = worktreeHTML + entries
-    .map(({ commit, index }) => chatHistoryRowHTML(commit, index + rowOffset, rows, repo, remoteNames, !query, showWorktree && index === 0))
+    .map(({ commit, index }) => chatHistoryRowHTML(commit, index + rowOffset, rows, repo, !query, showWorktree && index === 0))
     .join('');
   list.scrollTop = scrollTop;
   updateChatHistoryFooter();

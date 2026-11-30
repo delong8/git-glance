@@ -230,12 +230,19 @@ try {
   if (historyTotal <= 80) throw new Error(`Smoke repo history is too small to page (${historyTotal} commits).`);
   const chatHistoryRows = await window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').count();
   if (chatHistoryRows !== 80) throw new Error(`Chat history first page rendered ${chatHistoryRows} commits instead of 80.`);
-  await window.waitForFunction(() => document.querySelector('#chatHistoryList .chat-history-row[data-commit-sha]')?.querySelectorAll('.ref-pill').length === 4, null, { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelector('#chatHistoryList .chat-history-row[data-commit-sha]')?.querySelectorAll('.ref-pill').length === 6, null, { timeout: 5_000 });
   const headRow = window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').first();
   const headRefs = await headRow.locator('.ref-pill').allInnerTexts();
-  const expectedHeadRefs = ['main', 'smoke-worktree', 'v1.0.0', 'v1.1.0'];
+  const expectedHeadRefs = ['main', 'smoke-worktree', 'v1.0.0', 'v1.1.0', 'origin/main', 'origin/remote-only'];
   if (headRefs.length !== expectedHeadRefs.length || expectedHeadRefs.some((ref) => !headRefs.includes(ref))) {
     throw new Error(`Multi-ref commit rendered ${JSON.stringify(headRefs)} instead of all of ${JSON.stringify(expectedHeadRefs)}.`);
+  }
+  const headRemotePills = await headRow.locator('.ref-pill.ref-remote').allInnerTexts();
+  if (!['origin/main', 'origin/remote-only'].every((ref) => headRemotePills.includes(ref))) {
+    throw new Error(`Remote-tracking branches did not use the remote pill style (got ${JSON.stringify(headRemotePills)}).`);
+  }
+  if (await headRow.locator('.ref-pill.ref-branch', { hasText: 'main' }).count() !== 1) {
+    throw new Error('The local main branch is missing its branch pill style.');
   }
   if (await headRow.locator('.chat-history-refs-line').count() !== 1) {
     throw new Error('Multi-ref commit did not use the wrapping refs line.');
@@ -930,7 +937,7 @@ try {
   console.log('  default tab: Chat');
   console.log(`  chat: ${chatHistoryRows} first page → ${historyTotal} paged commits, ${chatTreeFiles} changed files in the tree`);
   console.log('  history search: ref, SHA, and author filters verified');
-  console.log('  chat refs: all 4 pills shown on the multi-ref commit');
+  console.log('  chat refs: local and remote branch/tag pills shown on the multi-ref commit');
   console.log('  commit preview: changed files, snapshot content, and diff verified');
   console.log('  history worktree node: dirty-only, selection and switching verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');

@@ -501,6 +501,10 @@ discard changes, rewrite history, or use credentials.
 - Type in the composer and press <kbd>Enter</kbd> to send; <kbd>⇧↵</kbd> inserts
   a newline.
 - While a response streams, the send button becomes **Stop**.
+- When a Pi task finishes — including an aborted or failed run — GitGlance
+  silently re-reads the repository. Files the agent changed with its tools then
+  appear in the changed-file tree, history, and summary without pressing
+  **Refresh**.
 - **New chat** (the **+** button) resets the Pi session for the current
   repository.
 - Conversations are kept per repository for the current app session.

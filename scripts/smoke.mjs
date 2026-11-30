@@ -225,13 +225,13 @@ try {
   }
 
   await window.waitForSelector('#chatPanel.is-active .chat-welcome', { timeout: 10_000 });
-  await window.waitForSelector('#chatHistoryList .chat-history-row', { timeout: 10_000 });
+  await window.waitForSelector('#chatHistoryList .chat-history-row[data-commit-sha]', { timeout: 10_000 });
   const historyTotal = Number(git(['rev-list', '--count', '--branches', '--remotes', '--tags']));
   if (historyTotal <= 80) throw new Error(`Smoke repo history is too small to page (${historyTotal} commits).`);
-  const chatHistoryRows = await window.locator('#chatHistoryList .chat-history-row').count();
+  const chatHistoryRows = await window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').count();
   if (chatHistoryRows !== 80) throw new Error(`Chat history first page rendered ${chatHistoryRows} commits instead of 80.`);
-  await window.waitForFunction(() => document.querySelector('#chatHistoryList .chat-history-row')?.querySelectorAll('.ref-pill').length === 4, null, { timeout: 5_000 });
-  const headRow = window.locator('#chatHistoryList .chat-history-row').first();
+  await window.waitForFunction(() => document.querySelector('#chatHistoryList .chat-history-row[data-commit-sha]')?.querySelectorAll('.ref-pill').length === 4, null, { timeout: 5_000 });
+  const headRow = window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').first();
   const headRefs = await headRow.locator('.ref-pill').allInnerTexts();
   const expectedHeadRefs = ['main', 'smoke-worktree', 'v1.0.0', 'v1.1.0'];
   if (headRefs.length !== expectedHeadRefs.length || expectedHeadRefs.some((ref) => !headRefs.includes(ref))) {
@@ -247,7 +247,7 @@ try {
     throw new Error(`Chat history subheader did not report the loaded window (got “${chatHistorySub}”).`);
   }
   await window.locator('#chatHistoryList').evaluate((list) => { list.scrollTop = list.scrollHeight; });
-  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row').length === total, historyTotal, { timeout: 15_000 });
+  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === total, historyTotal, { timeout: 15_000 });
   const loadedHistorySub = await window.locator('#chatHistorySub').innerText();
   if (!loadedHistorySub.includes(`${historyTotal} commits`)) {
     throw new Error(`Chat history did not settle on the full count (got “${loadedHistorySub}”).`);
@@ -255,9 +255,9 @@ try {
 
   // History search filters by ref, SHA, and author, and restores the graph when cleared.
   const historySearch = window.locator('#chatHistorySearch');
-  const firstCommitShort = await window.locator('#chatHistoryList .chat-history-row').first().getAttribute('data-commit-short');
+  const firstCommitShort = await window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').first().getAttribute('data-commit-short');
   await historySearch.fill(firstCommitShort);
-  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 1, null, { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === 1, null, { timeout: 5_000 });
   if (!(await window.locator('#chatHistoryList').evaluate((list) => list.classList.contains('is-filtering')))) {
     throw new Error('History search did not switch the list into filtered mode.');
   }
@@ -269,19 +269,19 @@ try {
     throw new Error(`History search did not report one SHA match (got “${hashFilteredSub}”).`);
   }
   await historySearch.fill('smoke-bulk');
-  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 1, null, { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === 1, null, { timeout: 5_000 });
   await historySearch.fill('v1.1.0');
-  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 1, null, { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === 1, null, { timeout: 5_000 });
   await historySearch.fill('Smoke Test');
-  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row').length === total, historyTotal, { timeout: 5_000 });
+  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === total, historyTotal, { timeout: 5_000 });
   await historySearch.fill('zzzz-no-such-commit');
-  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row').length === 0, null, { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === 0, null, { timeout: 5_000 });
   const searchEmpty = await window.locator('#chatHistoryList .chat-history-empty').innerText();
   if (!searchEmpty.includes('No commits match')) {
     throw new Error(`History search empty state is missing (got “${searchEmpty}”).`);
   }
   await window.locator('#chatHistorySearchClear').click();
-  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row').length === total, historyTotal, { timeout: 5_000 });
+  await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === total, historyTotal, { timeout: 5_000 });
   if (await window.locator('#chatHistoryList .chat-history-graph').count() === 0) {
     throw new Error('Clearing the history search did not restore the graph column.');
   }
@@ -317,11 +317,25 @@ try {
 
   // Clicking a history commit loads that commit's changed files into the tree,
   // and clicking a file previews the commit's snapshot instead of the working copy.
-  const previewCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-message="Document chat preview"]');
+  const worktreeNode = window.locator('#chatHistoryList [data-worktree-node]');
+  if (await worktreeNode.count() !== 1) {
+    throw new Error('The dirty repository is missing the working-tree history node.');
+  }
+  if (!(await worktreeNode.evaluate((el) => el.classList.contains('is-selected')))) {
+    throw new Error('The working-tree node is not selected while the working tree is shown.');
+  }
+  const worktreeNodeText = (await worktreeNode.innerText()).replace(/\s+/g, ' ');
+  if (!worktreeNodeText.includes('Uncommitted changes') || !worktreeNodeText.includes('3 changed files')) {
+    throw new Error(`The working-tree node reads “${worktreeNodeText}”.`);
+  }
+  const previewCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-sha][data-commit-message="Document chat preview"]');
   const previewCommitSha = await previewCommit.getAttribute('data-commit-sha');
   const previewCommitShort = (previewCommitSha || '').slice(0, 7);
   await previewCommit.click();
   await window.waitForSelector('#chatSideHead .csh-sha', { timeout: 10_000 });
+  if (await worktreeNode.evaluate((el) => el.classList.contains('is-selected'))) {
+    throw new Error('The working-tree node stayed selected in commit mode.');
+  }
   const commitSideSha = await window.locator('#chatSideHead .csh-sha').innerText();
   if (commitSideSha !== previewCommitShort) {
     throw new Error(`Commit tree header shows “${commitSideSha}” instead of ${previewCommitShort}.`);
@@ -364,7 +378,7 @@ try {
   if (commitDiffText.includes('Uncommitted for the working tree.')) {
     throw new Error('Commit diff included uncommitted working-tree content.');
   }
-  await window.locator('#chatHistoryList .chat-history-row[data-commit-message="Configure LFS"]').click();
+  await window.locator('#chatHistoryList .chat-history-row[data-commit-sha][data-commit-message="Configure LFS"]').click();
   await window.waitForFunction(() => document.querySelector('#chatChanges [data-chat-file=".gitattributes"]') !== null, null, { timeout: 10_000 });
   if (await window.locator('#chatChanges .tree-row.file').count() !== 1) {
     throw new Error('Switching commits did not replace the changed file tree.');
@@ -374,8 +388,21 @@ try {
   if (await window.locator('#chatChanges .stage-check').count() < 1) {
     throw new Error('Returning to the working tree did not restore the stage checkboxes.');
   }
-  if (await window.locator('#chatHistoryList .chat-history-row.is-selected').count() !== 0) {
+  if (await window.locator('#chatHistoryList .chat-history-row[data-commit-sha].is-selected').count() !== 0) {
     throw new Error('The history selection survived leaving commit mode.');
+  }
+  if (!(await worktreeNode.evaluate((el) => el.classList.contains('is-selected')))) {
+    throw new Error('Returning to the working tree did not select the working-tree node.');
+  }
+  await previewCommit.click();
+  await window.waitForFunction((short) => document.querySelector('#chatSideHead .csh-sha')?.textContent === short, previewCommitShort, { timeout: 10_000 });
+  await worktreeNode.click();
+  await window.waitForFunction(() => document.querySelector('#chatSideHead .csh-sha') === null, null, { timeout: 10_000 });
+  if (await window.locator('#chatChanges .stage-check').count() < 1) {
+    throw new Error('Clicking the working-tree node did not restore the stage checkboxes.');
+  }
+  if (!(await worktreeNode.evaluate((el) => el.classList.contains('is-selected')))) {
+    throw new Error('Clicking the working-tree node did not select it.');
   }
   await window.locator('#chatChanges [data-chat-file="README.md"]').click();
   await window.waitForFunction(() => document.querySelector('#chatDetail .text-code')?.textContent?.includes('Uncommitted for the working tree.'), null, { timeout: 15_000 });
@@ -673,6 +700,9 @@ try {
   }, null, { timeout: 15_000 });
   await stashButton.click();
   await window.waitForFunction(() => document.querySelector('#filesBadge')?.hidden === true, null, { timeout: 15_000 });
+  if (await window.locator('#chatHistoryList [data-worktree-node]').count() !== 0) {
+    throw new Error('The working-tree history node is still rendered while the repository is clean.');
+  }
   const stashEntries = git(['stash', 'list']).split('\n').filter(Boolean);
   if (stashEntries.length !== 2) {
     throw new Error(`Expected 2 stashes after using the summary button, found ${stashEntries.length}.`);
@@ -685,8 +715,8 @@ try {
 
   // Commit context menu in the Chat history column.
   await window.locator('#tabChat').click();
-  await window.waitForSelector('#chatHistoryList .chat-history-row', { timeout: 10_000 });
-  const targetCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-message="Add submodule"]');
+  await window.waitForSelector('#chatHistoryList .chat-history-row[data-commit-sha]', { timeout: 10_000 });
+  const targetCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-sha][data-commit-message="Add submodule"]');
   await targetCommit.click({ button: 'right' });
   await window.waitForSelector('#commitMenu:not([hidden])', { timeout: 5_000 });
   const commitMenuLabels = await window.locator('#commitMenu .context-menu-label').allInnerTexts();
@@ -709,7 +739,7 @@ try {
   if (git(['branch', '--list', 'smoke-context']) !== 'smoke-context') throw new Error('Commit menu did not create a branch.');
   if (git(['rev-parse', 'smoke-context']) !== targetSha) throw new Error('Commit menu created the branch at the wrong commit.');
 
-  const tagCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-message="Configure LFS"]');
+  const tagCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-sha][data-commit-message="Configure LFS"]');
   const tagSha = await tagCommit.getAttribute('data-commit-sha');
   await tagCommit.click({ button: 'right' });
   await window.waitForSelector('#commitMenu:not([hidden])', { timeout: 5_000 });
@@ -731,11 +761,11 @@ try {
   await window.locator('#commitActionCancel').click();
   await window.waitForFunction(() => !document.querySelector('#commitActionBackdrop')?.classList.contains('is-open'), null, { timeout: 5_000 });
 
-  if (await window.locator('#chatHistoryList .chat-history-row').count() < historyTotal) {
+  if (await window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').count() < historyTotal) {
     await window.locator('#chatHistoryList').evaluate((list) => { list.scrollTop = list.scrollHeight; });
-    await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row').length === total, historyTotal, { timeout: 15_000 });
+    await window.waitForFunction((total) => document.querySelectorAll('#chatHistoryList .chat-history-row[data-commit-sha]').length === total, historyTotal, { timeout: 15_000 });
   }
-  const rootCommit = window.locator('#chatHistoryList .chat-history-row').last();
+  const rootCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-sha]').last();
   await rootCommit.click({ button: 'right' });
   await window.waitForSelector('#commitMenu:not([hidden])', { timeout: 5_000 });
   if (!(await window.locator('[data-commit-action="squash"]').isDisabled())) {
@@ -902,6 +932,7 @@ try {
   console.log('  history search: ref, SHA, and author filters verified');
   console.log('  chat refs: all 4 pills shown on the multi-ref commit');
   console.log('  commit preview: changed files, snapshot content, and diff verified');
+  console.log('  history worktree node: dirty-only, selection and switching verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
   console.log('  composer: ArrowUp/ArrowDown message history verified');

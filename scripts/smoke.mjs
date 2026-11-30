@@ -20,6 +20,8 @@ const repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-repo-')
 const worktreeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-worktree-'));
 const submoduleSourceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-sub-src-'));
 const submoduleRemoteDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-sub-remote-'));
+const remoteOriginDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-remote-example.com-'));
+const remoteMirrorDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-remote-mirror-'));
 const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitglance-smoke-profile-'));
 const gitConfigPath = path.join(userDataDir, 'gitconfig');
 const piArgsPath = path.join(userDataDir, 'pi-args.txt');
@@ -100,7 +102,10 @@ try {
   await fs.writeFile(path.join(repoDir, 'docs', 'notes.txt'), '# Notes\n\nChanged for the chat tree.\n');
   await fs.writeFile(path.join(repoDir, 'src', 'notes.ts'), 'export const notes = true;\n');
   git(['worktree', 'add', '-b', 'smoke-worktree', worktreeDir]);
-  git(['remote', 'add', 'origin', 'https://example.com/acme/console.git']);
+  git(['init', '--bare', '-b', 'main', remoteOriginDir]);
+  git(['init', '--bare', '-b', 'main', remoteMirrorDir]);
+  git(['remote', 'add', 'origin', remoteOriginDir]);
+  git(['remote', 'add', 'mirror', remoteMirrorDir]);
   git(['update-ref', 'refs/remotes/origin/main', git(['rev-parse', 'HEAD'])]);
   git(['update-ref', 'refs/remotes/origin/remote-only', git(['rev-parse', 'HEAD'])]);
   git(['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
@@ -331,9 +336,10 @@ try {
   await window.locator('#tabRemotes').click();
   await window.waitForSelector('#remotesPanel.is-active .remote-row', { timeout: 10_000 });
   const remoteCount = await window.locator('#remotesList .remote-row').count();
-  if (remoteCount !== 1) throw new Error(`Expected 1 remote, found ${remoteCount}.`);
+  if (remoteCount !== 2) throw new Error(`Expected 2 remotes, found ${remoteCount}.`);
   const remoteText = (await window.locator('#remotesList').innerText()).toLowerCase();
   if (!remoteText.includes('origin')) throw new Error('Remote name was not listed.');
+  if (!remoteText.includes('mirror')) throw new Error('Second remote name was not listed.');
   if (!remoteText.includes('example.com')) throw new Error('Remote fetch URL was not listed.');
   if (!remoteText.includes('main')) throw new Error('Remote default branch was not listed.');
   if (!remoteText.includes('remote-only')) throw new Error('Remote-only branch was not listed.');
@@ -343,7 +349,7 @@ try {
   const filteredRemotes = await window.locator('#remotesList .remote-row').count();
   if (filteredRemotes !== 1) throw new Error(`Remote filter did not match the URL (found ${filteredRemotes}).`);
   await window.locator('#tabSearchClear').click();
-  await window.waitForFunction(() => document.querySelectorAll('#remotesList .remote-row').length === 1, null, { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelectorAll('#remotesList .remote-row').length === 2, null, { timeout: 5_000 });
 
   await window.locator('#tabBranches').click();
   await window.waitForSelector('#branchesPanel.is-active .branch-row', { timeout: 10_000 });
@@ -409,6 +415,115 @@ try {
   if (filteredTags !== 1) throw new Error(`Tag filter did not narrow the list (found ${filteredTags}).`);
   await window.locator('#tabSearchClear').click();
   await window.waitForFunction(() => document.querySelectorAll('#tagsList .tag-row').length === 2, null, { timeout: 5_000 });
+
+  // Tag push: two remotes, dialog defaults to all checked.
+  await window.waitForFunction(() => {
+    const button = document.querySelector('[data-tag-push="v1.1.0"]');
+    return button && !button.disabled;
+  }, null, { timeout: 10_000 });
+  await window.locator('[data-tag-push="v1.1.0"]').click();
+  await window.waitForSelector('#tagRemoteBackdrop.is-open', { timeout: 5_000 });
+  if (await window.locator('#tagRemoteList input[type=checkbox]').count() !== 2) {
+    throw new Error('Tag push dialog did not list both remotes.');
+  }
+  if (await window.locator('#tagRemoteList input[type=checkbox]:checked').count() !== 2) {
+    throw new Error('Tag push dialog did not check all remotes by default.');
+  }
+  if ((await window.locator('#tagRemoteConfirm').innerText()) !== 'Push tag') {
+    throw new Error('Tag push dialog has the wrong confirm label.');
+  }
+  await window.locator('#tagRemoteConfirm').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Pushed tag v1.1.0')), null, { timeout: 20_000 });
+  for (const remote of ['origin', 'mirror']) {
+    if (!git(['ls-remote', '--tags', remote]).includes('refs/tags/v1.1.0')) {
+      throw new Error(`Tag v1.1.0 was not pushed to ${remote}.`);
+    }
+  }
+
+  // Tag remove: uncheck mirror, so only origin loses the tag.
+  await window.locator('[data-tag-remove="v1.1.0"]').click();
+  await window.waitForSelector('#tagRemoteBackdrop.is-open', { timeout: 5_000 });
+  if ((await window.locator('#tagRemoteConfirm').innerText()) !== 'Remove tag') {
+    throw new Error('Tag remove dialog has the wrong confirm label.');
+  }
+  if (!(await window.locator('#tagRemoteConfirm').getAttribute('class'))?.includes('danger')) {
+    throw new Error('Tag remove confirm is not styled as a destructive action.');
+  }
+  await window.locator('#tagRemoteList input[data-tag-remote="mirror"]').uncheck();
+  await window.locator('#tagRemoteConfirm').click();
+  await window.waitForFunction(() => !document.querySelector('#tagsList [data-tag-remove="v1.1.0"]'), null, { timeout: 20_000 });
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Removed tag v1.1.0 from origin')), null, { timeout: 20_000 });
+  if (git(['tag', '-l', 'v1.1.0']) !== '') throw new Error('Tag v1.1.0 still exists locally.');
+  if (git(['ls-remote', '--tags', 'origin']).includes('refs/tags/v1.1.0')) {
+    throw new Error('Tag v1.1.0 was not deleted from origin.');
+  }
+  if (!git(['ls-remote', '--tags', 'mirror']).includes('refs/tags/v1.1.0')) {
+    throw new Error('Unchecked mirror remote lost tag v1.1.0.');
+  }
+
+  // Seed v1.0.0 on both remotes, then remove it locally and from both.
+  git(['push', 'origin', 'refs/tags/v1.0.0:refs/tags/v1.0.0']);
+  git(['push', 'mirror', 'refs/tags/v1.0.0:refs/tags/v1.0.0']);
+  await window.locator('[data-tag-remove="v1.0.0"]').click();
+  await window.waitForSelector('#tagRemoteBackdrop.is-open', { timeout: 5_000 });
+  if (await window.locator('#tagRemoteList input[type=checkbox]:checked').count() !== 2) {
+    throw new Error('Tag remove dialog did not check all remotes by default.');
+  }
+  await window.locator('#tagRemoteConfirm').click();
+  await window.waitForFunction(() => document.querySelectorAll('#tagsList .tag-row').length === 0, null, { timeout: 20_000 });
+  if (git(['tag', '-l']) !== '') throw new Error('Tags remain locally after removing the last one.');
+  for (const remote of ['origin', 'mirror']) {
+    if (git(['ls-remote', '--tags', remote]).includes('refs/tags/v1.0.0')) {
+      throw new Error(`Tag v1.0.0 was not deleted from ${remote}.`);
+    }
+  }
+
+  // Single-remote flow: push/remove happen automatically, without a picker.
+  git(['remote', 'remove', 'mirror']);
+  git(['tag', 'single-remote-tag']);
+  await window.locator('[data-action="refresh"]').click();
+  await window.waitForFunction(() => {
+    const button = document.querySelector('[data-tag-push="single-remote-tag"]');
+    return button && !button.disabled;
+  }, null, { timeout: 20_000 });
+  await window.locator('[data-tag-push="single-remote-tag"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Pushed tag single-remote-tag to origin')), null, { timeout: 20_000 });
+  if (await window.locator('#tagRemoteBackdrop.is-open').count() !== 0) {
+    throw new Error('Single-remote push opened the remote picker.');
+  }
+  if (!git(['ls-remote', '--tags', 'origin']).includes('refs/tags/single-remote-tag')) {
+    throw new Error('Single-remote push did not reach origin.');
+  }
+  await window.evaluate(() => {
+    window.confirm = () => true;
+  });
+  await window.locator('[data-tag-remove="single-remote-tag"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Removed tag single-remote-tag from origin')), null, { timeout: 20_000 });
+  if (git(['tag', '-l', 'single-remote-tag']) !== '') {
+    throw new Error('Single-remote remove left the local tag behind.');
+  }
+  if (git(['ls-remote', '--tags', 'origin']).includes('refs/tags/single-remote-tag')) {
+    throw new Error('Single-remote remove left the tag on origin.');
+  }
+
+  // No-remote flow: Push is disabled and Remove only touches the local tag.
+  git(['remote', 'remove', 'origin']);
+  git(['tag', 'local-only-tag']);
+  await window.locator('[data-action="refresh"]').click();
+  await window.waitForFunction(() => {
+    const button = document.querySelector('[data-tag-push="local-only-tag"]');
+    return button && button.disabled && button.title === 'No remotes configured';
+  }, null, { timeout: 20_000 });
+  await window.locator('[data-tag-remove="local-only-tag"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Removed tag local-only-tag')), null, { timeout: 20_000 });
+  if (git(['tag', '-l', 'local-only-tag']) !== '') {
+    throw new Error('No-remote remove left the local tag behind.');
+  }
 
   await window.locator('#tabStashes').click();
   await window.waitForSelector('#stashesPanel.is-active .stash-row', { timeout: 10_000 });
@@ -706,7 +821,7 @@ try {
   console.log(`  worktrees: ${worktreeCount} linked`);
   console.log(`  remotes: ${remoteCount} configured`);
   console.log(`  branches: ${branchCount} listed, modal create + remote switch verified`);
-  console.log(`  tags: ${tagCount} listed`);
+  console.log(`  tags: ${tagCount} listed, multi/single/no-remote push + remove verified`);
   console.log(`  stashes: ${stashCount} listed + 1 summary stash`);
   console.log(`  lfs: ${lfsFileCount} LFS / ${largeFileCount} large`);
   console.log(`  submodules: ${submoduleCount} listed`);

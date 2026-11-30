@@ -22,6 +22,8 @@ const ZH: Record<string, string> = {
   "Pull": "拉取",
   "Push": "推送",
   "Working tree": "工作区",
+  "Uncommitted changes": "未提交的更改",
+  "Show the uncommitted working tree changes": "显示未提交的工作区更改",
   "Chat": "对话",
   "File tree": "文件树",
   "History": "历史",

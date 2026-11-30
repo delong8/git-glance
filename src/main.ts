@@ -1723,7 +1723,7 @@ function computeGraph(commits: GitCommit[]): GraphRow[] {
   return rows;
 }
 
-function graphSVG(row: GraphRow, isHead: boolean, commit: GitCommit, simple = false): string {
+function graphSVG(row: GraphRow, isHead: boolean, commit: GitCommit, simple = false, worktreeTop = false): string {
   const H = 58;
   const midY = 29;
   const x = (lane: number): number => 16 + lane * 17;
@@ -1743,7 +1743,11 @@ function graphSVG(row: GraphRow, isHead: boolean, commit: GitCommit, simple = fa
   row.converging.forEach((lane) => {
     content += `<path d="M${x(lane)} 0C${x(lane)} 15 ${x(row.nodeLane)} 14 ${x(row.nodeLane)} ${midY}" stroke="${laneColor(lane)}" stroke-opacity=".8" stroke-width="2" fill="none"/>`;
   });
-  if (!row.fresh) content += `<path d="M${x(row.nodeLane)} 0V${midY}" stroke="${color}" stroke-width="2"/>`;
+  if (!row.fresh) {
+    content += worktreeTop
+      ? `<path d="M${x(row.nodeLane)} 0V${midY}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 3"/>`
+      : `<path d="M${x(row.nodeLane)} 0V${midY}" stroke="${color}" stroke-width="2"/>`;
+  }
   if (row.nodeContinues) content += `<path d="M${x(row.nodeLane)} ${midY}V${H}" stroke="${color}" stroke-width="2"/>`;
   row.newLanes.forEach((lane) => {
     content += `<path d="M${x(row.nodeLane)} ${midY}C${x(row.nodeLane)} 43 ${x(lane)} 42 ${x(lane)} ${H}" stroke="${laneColor(lane)}" stroke-opacity=".85" stroke-width="2" fill="none"/>`;
@@ -4281,7 +4285,7 @@ async function loadOlderHistory(): Promise<void> {
   maybeLoadOlderHistory();
 }
 
-function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, remoteNames: string[], showGraph = true): string {
+function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], repo: RepoState, remoteNames: string[], showGraph = true, worktreeTop = false): string {
   const isHead = !!repo.headSha && (commit.sha === repo.headSha || commit.sha.startsWith(repo.headSha));
   const refNames = (commit.refs || [])
     .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith('/HEAD'));
@@ -4293,7 +4297,7 @@ function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], 
   const isRoot = commit.parents.length === 0;
   const isSelected = state.chatCommitSha === commit.sha;
   return `<div class="chat-history-row${isHead ? ' is-head' : ''}${isSelected ? ' is-selected' : ''}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || '').slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}" aria-selected="${isSelected}">
-      ${showGraph ? `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>` : ''}
+      ${showGraph ? `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit, false, worktreeTop)}</div>` : ''}
       <div class="chat-history-main">
         ${stackedRefs ? `<div class="chat-history-refs-line">${refs}</div>` : ''}
         <div class="chat-history-msg-line">
@@ -4309,6 +4313,49 @@ function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], 
         </div>
       </div>
     </div>`;
+}
+
+/** Dashed node joining the uncommitted working tree to the newest commit. */
+function chatWorktreeGraphSVG(row: GraphRow): string {
+  const H = 58;
+  const midY = 29;
+  const x = 16 + row.nodeLane * 17;
+  let content = '';
+  if (row.nodeContinues) {
+    content += `<path d="M${x} ${midY}V${H}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 3"/>`;
+  }
+  content += `<circle cx="${x}" cy="${midY}" r="9" fill="var(--accent)" opacity=".14"/>`;
+  content += `<circle cx="${x}" cy="${midY}" r="4.4" fill="var(--bg-main)" stroke="var(--accent)" stroke-width="2" stroke-dasharray="2.2 2"/>`;
+  return `<svg viewBox="0 0 64 58" preserveAspectRatio="none" aria-hidden="true">${content}</svg>`;
+}
+
+/**
+ * A mock row above HEAD while the repository is dirty, letting the History
+ * column switch between commits and the uncommitted working tree.
+ */
+function chatWorktreeRowHTML(repo: RepoState, row: GraphRow): string {
+  const files = repo.files || [];
+  const add = files.reduce((sum, file) => sum + (file.add || 0), 0);
+  const del = files.reduce((sum, file) => sum + (file.del || 0), 0);
+  const selected = state.chatCommitSha === null;
+  const diff = add || del
+    ? `<span class="chat-history-stats"><span class="diff-add">+${add}</span><span class="diff-del">−${del}</span></span>`
+    : '';
+  return `<div class="chat-history-row chat-history-worktree${selected ? ' is-selected' : ''}" data-worktree-node="true" title="Show the uncommitted working tree changes" aria-selected="${selected}">
+    <div class="chat-history-graph">${chatWorktreeGraphSVG(row)}</div>
+    <div class="chat-history-main">
+      <div class="chat-history-msg-line">
+        <span class="worktree-chip">${icon('file-code')}Working tree</span>
+        <span class="worktree-label">Uncommitted changes</span>
+      </div>
+      <div class="chat-history-meta">
+        <span class="chat-history-when">just now</span>
+        <span>·</span>
+        <span class="chat-history-file-count">${plural(files.length, 'changed file')}</span>
+        ${diff}
+      </div>
+    </div>
+  </div>`;
 }
 
 function renderChatHistory(): void {
@@ -4332,12 +4379,27 @@ function renderChatHistory(): void {
     updateChatHistoryFooter();
     return;
   }
-  const rows = query ? [] : computeGraph(commits);
+  const showWorktree = !query && commits.length > 0 && (repo.files?.length ?? 0) > 0;
+  const worktreeCommit: GitCommit = {
+    sha: '__worktree__',
+    parents: commits.length ? [commits[0].sha] : [],
+    author: '',
+    email: '',
+    when: '',
+    timestamp: 0,
+    refs: [],
+    message: '',
+    stats: [0, 0],
+    merge: false
+  };
+  const rows = query ? [] : computeGraph(showWorktree ? [worktreeCommit, ...commits] : commits);
+  const rowOffset = showWorktree ? 1 : 0;
   const remoteNames = state.remotes.map((remote) => remote.name);
   const scrollTop = list.scrollTop;
   guardHistoryScroll();
-  list.innerHTML = entries
-    .map(({ commit, index }) => chatHistoryRowHTML(commit, index, rows, repo, remoteNames, !query))
+  const worktreeHTML = showWorktree ? chatWorktreeRowHTML(repo, rows[0]) : '';
+  list.innerHTML = worktreeHTML + entries
+    .map(({ commit, index }) => chatHistoryRowHTML(commit, index + rowOffset, rows, repo, remoteNames, !query, showWorktree && index === 0))
     .join('');
   list.scrollTop = scrollTop;
   updateChatHistoryFooter();
@@ -5958,6 +6020,10 @@ function bindStaticEvents(): void {
     }
     if (eventTarget(event)?.closest<HTMLElement>('[data-action="load-older-history"]')) {
       void loadOlderHistory();
+      return;
+    }
+    if (eventTarget(event)?.closest<HTMLElement>('[data-worktree-node]')) {
+      exitChatCommitMode();
       return;
     }
     const hash = eventTarget(event)?.closest<HTMLElement>('[data-copy-sha]');

@@ -77,6 +77,11 @@ try {
   git(['config', 'protocol.file.allow', 'always']);
   git(['-c', 'protocol.file.allow=always', 'submodule', 'add', submoduleRemote, 'vendor/sub']);
   git(['commit', '-m', 'Add submodule']);
+  // A committed README revision gives the Chat commit preview a snapshot that
+  // differs from the working tree later in the run (see "Uncommitted…" below).
+  await fs.appendFile(path.join(repoDir, 'README.md'), '\nCommitted for the chat commit preview.\n');
+  git(['add', 'README.md']);
+  git(['commit', '-m', 'Document chat preview']);
 
   // Build an older side branch with enough commits to exercise Chat history paging.
   // Plumbing keeps the working tree untouched, and 2020 dates keep these commits
@@ -98,6 +103,7 @@ try {
   git(['tag', '-a', 'v1.1.0', '-m', 'Smoke release']);
   await fs.appendFile(path.join(repoDir, 'README.md'), '\nStash me.\n');
   git(['stash', 'push', '-m', 'Smoke stash']);
+  await fs.appendFile(path.join(repoDir, 'README.md'), '\nUncommitted for the working tree.\n');
   await fs.mkdir(path.join(repoDir, 'docs'), { recursive: true });
   await fs.writeFile(path.join(repoDir, 'docs', 'notes.txt'), '# Notes\n\nChanged for the chat tree.\n');
   await fs.writeFile(path.join(repoDir, 'src', 'notes.ts'), 'export const notes = true;\n');
@@ -308,6 +314,71 @@ try {
   await window.locator('#chatChanges [data-chat-file="src/notes.ts"]').click();
   await window.waitForFunction(() => !document.querySelector('#chatPanel')?.classList.contains('is-preview-closed'), null, { timeout: 10_000 });
   await window.waitForFunction(() => document.querySelector('#chatDetail .diff-file')?.textContent?.includes('src/notes.ts'), null, { timeout: 10_000 });
+
+  // Clicking a history commit loads that commit's changed files into the tree,
+  // and clicking a file previews the commit's snapshot instead of the working copy.
+  const previewCommit = window.locator('#chatHistoryList .chat-history-row[data-commit-message="Document chat preview"]');
+  const previewCommitSha = await previewCommit.getAttribute('data-commit-sha');
+  const previewCommitShort = (previewCommitSha || '').slice(0, 7);
+  await previewCommit.click();
+  await window.waitForSelector('#chatSideHead .csh-sha', { timeout: 10_000 });
+  const commitSideSha = await window.locator('#chatSideHead .csh-sha').innerText();
+  if (commitSideSha !== previewCommitShort) {
+    throw new Error(`Commit tree header shows “${commitSideSha}” instead of ${previewCommitShort}.`);
+  }
+  await window.waitForFunction(() => document.querySelectorAll('#chatChanges .tree-row.file').length === 1, null, { timeout: 10_000 });
+  const commitSideFiles = window.locator('#chatChanges .tree-row.file');
+  const commitSidePath = await commitSideFiles.first().getAttribute('data-chat-file');
+  if (commitSidePath !== 'README.md') {
+    throw new Error(`Commit tree listed “${commitSidePath}” instead of README.md.`);
+  }
+  if (await window.locator('#chatChanges .stage-check').count() !== 0) {
+    throw new Error('Commit mode still renders stage checkboxes.');
+  }
+  if (!(await previewCommit.evaluate((row) => row.classList.contains('is-selected')))) {
+    throw new Error('The clicked commit is not highlighted in the history column.');
+  }
+  await commitSideFiles.first().click();
+  await window.waitForSelector('#chatDetail .text-code', { timeout: 15_000 });
+  const commitPreviewText = await window.locator('#chatDetail .text-code').innerText();
+  if (!commitPreviewText.includes('Committed for the chat commit preview.')) {
+    throw new Error('Commit preview did not show the clicked commit’s README content.');
+  }
+  if (commitPreviewText.includes('Uncommitted for the working tree.')) {
+    throw new Error('Commit preview read the working copy instead of the commit snapshot.');
+  }
+  const commitModeChip = await window.locator('#chatDetail .diff-mode').evaluate((el) => el.textContent || '');
+  if (!commitModeChip.includes(previewCommitShort)) {
+    throw new Error(`Commit preview mode chip is “${commitModeChip}” instead of Commit ${previewCommitShort}.`);
+  }
+  const commitContextLabel = await window.locator('#chatDetail .meta-context').evaluate((el) => el.textContent || '');
+  if (commitContextLabel !== 'content at this commit') {
+    throw new Error(`Commit preview context is “${commitContextLabel}” instead of “content at this commit”.`);
+  }
+  await window.locator('#chatDetail [data-pane-mode="diff"]').click();
+  await window.waitForSelector('#chatDetail .diff-body .diff-line.add', { timeout: 10_000 });
+  const commitDiffText = await window.locator('#chatDetail .diff-body').innerText();
+  if (!commitDiffText.includes('Committed for the chat commit preview.')) {
+    throw new Error('Commit diff did not include the committed README line.');
+  }
+  if (commitDiffText.includes('Uncommitted for the working tree.')) {
+    throw new Error('Commit diff included uncommitted working-tree content.');
+  }
+  await window.locator('#chatHistoryList .chat-history-row[data-commit-message="Configure LFS"]').click();
+  await window.waitForFunction(() => document.querySelector('#chatChanges [data-chat-file=".gitattributes"]') !== null, null, { timeout: 10_000 });
+  if (await window.locator('#chatChanges .tree-row.file').count() !== 1) {
+    throw new Error('Switching commits did not replace the changed file tree.');
+  }
+  await window.locator('[data-action="show-worktree"]').click();
+  await window.waitForFunction(() => document.querySelector('#chatSideHead .csh-sha') === null, null, { timeout: 10_000 });
+  if (await window.locator('#chatChanges .stage-check').count() < 1) {
+    throw new Error('Returning to the working tree did not restore the stage checkboxes.');
+  }
+  if (await window.locator('#chatHistoryList .chat-history-row.is-selected').count() !== 0) {
+    throw new Error('The history selection survived leaving commit mode.');
+  }
+  await window.locator('#chatChanges [data-chat-file="README.md"]').click();
+  await window.waitForFunction(() => document.querySelector('#chatDetail .text-code')?.textContent?.includes('Uncommitted for the working tree.'), null, { timeout: 15_000 });
 
   await window.locator('#tabFiles').click();
   await window.waitForSelector('#filesPanel.is-active', { timeout: 10_000 });
@@ -830,6 +901,7 @@ try {
   console.log(`  chat: ${chatHistoryRows} first page → ${historyTotal} paged commits, ${chatTreeFiles} changed files in the tree`);
   console.log('  history search: ref, SHA, and author filters verified');
   console.log('  chat refs: all 4 pills shown on the multi-ref commit');
+  console.log('  commit preview: changed files, snapshot content, and diff verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
   console.log('  composer: ArrowUp/ArrowDown message history verified');

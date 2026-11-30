@@ -2865,6 +2865,9 @@ kbd {
 }
 .chat-history-row:hover { background: var(--fill); }
 .chat-history-row.is-context-target { background: var(--fill-strong); }
+.chat-history-row.is-selected { background: rgba(124, 156, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(124, 156, 255, 0.15); }
+.chat-history-row.is-selected:hover { background: rgba(124, 156, 255, 0.125); }
+.chat-history-row.is-selected .chat-history-msg { color: var(--text); }
 .chat-history-graph { width: 48px; flex: none; display: flex; align-items: center; align-self: stretch; min-height: 44px; }
 .chat-history-graph svg { width: 100%; height: 100%; overflow: visible; }
 .chat-history-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -3272,6 +3275,10 @@ kbd {
 .csh-open:hover { color: var(--text-2); background: var(--fill-strong); border-color: var(--border-strong); }
 .csh-meta { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 9px; color: var(--text-4); }
 .csh-meta .g-dot { width: 4px; height: 4px; }
+.csh-sha { flex: none; font-family: var(--mono); font-size: 8.5px; color: var(--text-3); }
+.csh-commit-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.csh-file-count, .csh-commit-note { flex: none; }
+.csh-meta .diff-add, .csh-meta .diff-del { flex: none; font-family: var(--mono); }
 .chat-stage-bar { height: 2px; margin-top: 8px; border-radius: 99px; overflow: hidden; background: var(--fill-strong); }
 .chat-stage-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), #b79bff); transition: width 0.2s ease; }
 .chat-changes {
@@ -3316,6 +3323,9 @@ kbd {
 .chat-side.is-empty .chat-changes { flex: 1; max-height: none; display: flex; align-items: center; justify-content: center; }
 .chat-side-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 32px 22px; gap: 7px; }
 .chat-side-empty .e-icon { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--green); background: var(--green-soft); border: 1px solid rgba(74, 222, 128, 0.2); margin-bottom: 3px; }
+.chat-side-empty .e-icon.is-warn { color: var(--red); background: var(--red-soft); border-color: rgba(248, 113, 113, 0.2); }
+.chat-side-empty .spinner { margin-bottom: 3px; }
+.chat-side-empty .csh-open { margin-top: 3px; }
 .chat-side-empty .e-icon .ico { width: 15px; height: 15px; }
 .chat-side-empty h4 { margin: 0; font-size: 11.5px; font-weight: 550; color: var(--text-2); }
 .chat-side-empty p { margin: 0; max-width: 230px; font-size: 9.5px; line-height: 1.5; color: var(--text-4); }
@@ -6263,6 +6273,11 @@ const state = {
   chatSelectedFile: null,
   chatTreeCollapsed: new Set(),
   chatPreviewOpen: false,
+  chatCommitSha: null,
+  chatCommitMessage: "",
+  chatCommitFiles: [],
+  chatCommitSelectedFile: null,
+  chatCommitPaneMode: "preview",
   contextCommit: null,
   commitAction: null,
   commitActionBusy: false,
@@ -6720,6 +6735,15 @@ const ZH = {
   "Stage at least one file before committing": "提交前请至少暂存一个文件",
   "Add a commit message first": "请先填写提交信息",
   "That file is no longer part of the working tree": "该文件已不在工作区中",
+  "Back to the working tree changes": "返回工作区更改",
+  "Loading changed files…": "正在加载更改文件…",
+  "Loading commit…": "正在加载提交…",
+  "Could not load this commit": "无法加载此提交",
+  "No changed files": "没有更改文件",
+  "This commit did not change any files relative to its parent.": "此提交相对其父提交没有更改任何文件。",
+  "content at this commit": "此提交时的内容",
+  "compared to the parent commit": "与父提交比较",
+  "Comparing this file with the parent commit.": "正在将此文件与父提交比较。",
   "Repository picker is available in the GitGlance desktop app": "仓库选择器仅在 GitGlance 桌面应用中可用",
   "A Git author name is required": "需要 Git 作者姓名",
   "Enter a valid commit email": "请输入有效的提交邮箱",
@@ -6960,6 +6984,9 @@ const ZH_PATTERNS = [
   [/^Remote URL opened in browser: (.*)$/, (m) => `已在浏览器中打开远程 URL：${m[1]}`],
   [/^(\d+) projects?$/, (m) => `${m[1]} 个项目`],
   [/^(\d+) files? changed$/, (m) => `${m[1]} 个文件已更改`],
+  [/^Reading the files (.+) changed\.$/, (m) => `正在读取 ${m[1]} 更改的文件。`],
+  [/^Commit ([0-9a-f]{4,40})$/, (m) => `提交 ${m[1]}`],
+  [/^(.+) · from parent commit$/, (m) => `${m[1]} · 来自父提交`],
   [/^(\d+) changed files?$/, (m) => `${m[1]} 个已更改文件`],
   [/^(\d+) files? · (\d+) links? · (\d+) changed$/, (m) => `${m[1]} 个文件 · ${m[2]} 个链接 · ${m[3]} 个已更改`],
   [/^(\d+) files? · (\d+) changed$/, (m) => `${m[1]} 个文件 · ${m[2]} 个已更改`],
@@ -7042,12 +7069,15 @@ const ZH_ATTR_PATTERNS = [
   [/^Custom prompt (\d+)$/, (m) => `自定义提示词 ${m[1]}`],
   [/^(Stage|Unstage) (.+)$/, (m) => `${m[1] === "Stage" ? "暂存" : "取消暂存"} ${m[2]}`],
   [/^(Modified|Added|Deleted|Renamed|Changed) · staged$/, (m) => `${ZH_ATTR[m[1]]} · 已暂存`],
+  [/^(Modified|Added|Deleted|Renamed|Changed) · renamed from (.+)$/, (m) => `${ZH_ATTR[m[1]]} · 原路径 ${m[2]}`],
   [/^(\d+) uncommitted files?$/, (m) => `${m[1]} 个未提交文件`],
   [/^(\d+) changed files? · (\d+) staged$/, (m) => `${m[1]} 个已更改文件 · ${m[2]} 个已暂存`],
   [/^(\d+) changed files?$/, (m) => `${m[1]} 个已更改文件`],
   [/^(\d+) files? · (\d+) links? · (\d+) changed$/, (m) => `${m[1]} 个文件 · ${m[2]} 个链接 · ${m[3]} 个已更改`],
   [/^(\d+) files? · (\d+) changed$/, (m) => `${m[1]} 个文件 · ${m[2]} 个已更改`],
   [/^(\d+) files?$/, (m) => `${m[1]} 个文件`],
+  [/^(.*) — click to preview$/, (m) => `${m[1]} — 点击预览`],
+  [/^(.*) — click to preview · (Modified|Added|Deleted|Renamed|Changed)( \(staged\))?$/, (m) => `${m[1]} — 点击预览 · ${ZH_ATTR[m[2]]}${m[3] ? "（已暂存）" : ""}`],
   [/^Use (.+) as the starting point$/, (m) => `使用 ${m[1]} 作为起始分支`],
   [/^Switch to (.+)$/, (m) => `切换到 ${m[1]}`]
 ];
@@ -8059,7 +8089,7 @@ function previewUnavailableHTML(path) {
   </div>`;
 }
 
-function fileDetailHTML(project, entry, mode, showClose = false) {
+function fileDetailHTML(project, entry, mode, showClose = false, commit = null) {
   const change = entry.change || null;
   const isLink = entry.kind === "link";
   const safeMode = !isLink && change && change.diff && mode === "diff" ? "diff" : "preview";
@@ -8068,7 +8098,7 @@ function fileDetailHTML(project, entry, mode, showClose = false) {
   const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
   const base = slash >= 0 ? path.slice(slash + 1) : path;
   const language = fileLanguage(path);
-  const content = FILE_PREVIEWS[`${project.id}::${path}`] || null;
+  const content = FILE_PREVIEWS[`${project.id}::${path}`] || entry.content || null;
   const lineCount = content ? String(content).split("\n").length : 0;
   const changesAvailable = !!(change && change.diff);
 
@@ -8112,8 +8142,14 @@ function fileDetailHTML(project, entry, mode, showClose = false) {
       </div>`;
   }
 
-  const modeChip = change ? (change.staged ? "Staged" : "Working tree") : "Clean";
-  const context = safeMode === "preview" ? "current contents" : `compared to ${change.staged ? "HEAD" : "index"}`;
+  const modeChip = commit
+    ? `Commit ${(commit.sha || "").slice(0, 7)}`
+    : change
+      ? (change.staged ? "Staged" : "Working tree")
+      : "Clean";
+  const context = commit
+    ? (safeMode === "preview" ? "content at this commit" : "compared to the parent commit")
+    : (safeMode === "preview" ? "current contents" : `compared to ${change.staged ? "HEAD" : "index"}`);
   const kind = safeMode === "preview"
     ? `${language}${lineCount ? ` · ${lineCount} lines` : ""} · UTF-8`
     : `unified · ${change.status === "A" ? "new file" : change.status === "D" ? "deleted" : "modified"}`;
@@ -9764,30 +9800,38 @@ function syncChatComposer() {
   send.disabled = chat.pending || !input.value.trim();
 }
 
-function chatTreeNodes(nodes, depth = 0) {
+function chatTreeNodes(nodes, depth = 0, commitMode = false) {
   return nodes.map((node) => {
     if (node.type === "folder") {
       const open = !state.chatTreeCollapsed.has(node.path);
       const badge = node.changed
-        ? `<span class="folder-change${node.staged === node.changed ? " all-staged" : ""}" title="${plural(node.changed, "changed file")} · ${node.staged} staged"><i></i>${node.changed}</span>`
+        ? commitMode
+          ? `<span class="folder-change" title="${plural(node.changed, "changed file")}"><i></i>${node.changed}</span>`
+          : `<span class="folder-change${node.staged === node.changed ? " all-staged" : ""}" title="${plural(node.changed, "changed file")} · ${node.staged} staged"><i></i>${node.changed}</span>`
         : "";
       return `<div class="tree-row folder" data-chat-folder="${esc(node.path)}" style="--depth:${depth}" title="${esc(node.path)}">
         ${icon("chevron-right", "caret" + (open ? " open" : ""))}
         ${icon("folder", "folder-ico")}
         <span class="tree-label">${esc(node.name)}</span>
         ${badge}
-      </div>` + (open ? chatTreeNodes(node.children, depth + 1) : "");
+      </div>` + (open ? chatTreeNodes(node.children, depth + 1, commitMode) : "");
     }
     const change = node.change;
     if (!change) return "";
-    const selected = state.chatPreviewOpen && state.chatSelectedFile === node.path;
+    const selected = state.chatPreviewOpen && (commitMode ? state.chatCommitSelectedFile : state.chatSelectedFile) === node.path;
     const [base, ext] = splitName(node.name);
     const stats = change.binary
       ? `<span class="diff-del">binary</span>`
       : `${change.add ? `<span class="diff-add">+${change.add}</span>` : ""}${change.del ? `<span class="diff-del">−${change.del}</span>` : ""}`;
+    const stage = commitMode
+      ? `<span class="stage-slot"></span>`
+      : `<button class="stage-check${change.staged ? " checked" : ""}" data-stage="${esc(node.path)}" aria-pressed="${change.staged}" aria-label="${change.staged ? "Unstage" : "Stage"} ${esc(node.path)}" title="${change.staged ? "Unstage file" : "Stage file"}">${icon("check")}</button>`;
+    const stateNote = commitMode
+      ? (change.origPath ? ` · renamed from ${change.origPath}` : "")
+      : (change.staged ? " · staged" : "");
     return `<div class="tree-row file${selected ? " is-selected" : ""}" data-chat-file="${esc(node.path)}" data-kind="file" style="--depth:${depth}" title="${esc(node.path)} — click to preview">
-      <button class="stage-check${change.staged ? " checked" : ""}" data-stage="${esc(node.path)}" aria-pressed="${change.staged}" aria-label="${change.staged ? "Unstage" : "Stage"} ${esc(node.path)}" title="${change.staged ? "Unstage file" : "Stage file"}">${icon("check")}</button>
-      <span class="status-badge status-${change.status}${change.staged ? " is-staged" : ""}" title="${statusName(change.status)}${change.staged ? " · staged" : ""}">${change.status}</span>
+      ${stage}
+      <span class="status-badge status-${change.status}${!commitMode && change.staged ? " is-staged" : ""}" title="${statusName(change.status)}${stateNote}">${change.status}</span>
       <span class="tree-label">${esc(base)}<span class="ext">${esc(ext)}</span></span>
       <span class="file-diff">${stats}</span>
     </div>`;
@@ -9965,7 +10009,8 @@ function renderChatHistory() {
       ? `<span class="chat-history-stats"><span class="diff-add">+${commit.stats[0]}</span><span class="diff-del">−${commit.stats[1]}</span></span>`
       : "";
     const isRoot = !(commit.parents && commit.parents.length) && index === project.history.length - 1;
-    return `<div class="chat-history-row${isHead ? " is-head" : ""}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || "").slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}">
+    const isSelected = state.chatCommitSha === commit.sha;
+    return `<div class="chat-history-row${isHead ? " is-head" : ""}${isSelected ? " is-selected" : ""}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || "").slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}" aria-selected="${isSelected}">
       ${query ? "" : `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>`}
       <div class="chat-history-main">
         ${stackedRefs ? `<div class="chat-history-refs-line">${refs}</div>` : ""}
@@ -10194,9 +10239,126 @@ function confirmCommitAction() {
   closeCommitActionModal();
 }
 
+function commitFileContent(project, path) {
+  const preview = FILE_PREVIEWS[`${project.id}::${path}`];
+  if (preview) return preview;
+  const working = project.files.find((file) => file.path === path);
+  if (working && working.diff) {
+    return working.diff
+      .split("\n")
+      .filter((line) => line.startsWith("+") || line.startsWith(" "))
+      .map((line) => line.slice(1))
+      .join("\n");
+  }
+  return `// ${path}\n`;
+}
+
+function mockCommitDiff(project, path, status) {
+  const working = project.files.find((file) => file.path === path);
+  if (working && working.diff) return working.diff;
+  const lines = commitFileContent(project, path).split("\n").slice(0, 6);
+  const body = lines.length ? lines : [""];
+  if (status === "A") {
+    return `@@ -0,0 +1,${body.length} @@\n${body.map((line) => `+${line}`).join("\n")}`;
+  }
+  if (status === "D") {
+    return `@@ -1,${body.length} +0,0 @@\n${body.map((line) => `-${line}`).join("\n")}`;
+  }
+  return `@@ -1,${body.length} +1,${body.length} @@\n${body.map((line, index) => `${index === 1 ? "+" : " "}${line}`).join("\n")}`;
+}
+
+function mockCommitFiles(project, commit) {
+  const pool = repoEntries(project)
+    .filter((entry) => entry.kind === "file")
+    .map((entry) => entry.path);
+  if (!pool.length) return [];
+  let seed = 0;
+  for (const ch of commit.sha || "") seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  const count = Math.min(pool.length, 1 + (seed % 3));
+  const statuses = ["M", "M", "A", "D", "M", "A"];
+  const files = [];
+  const used = new Set();
+  for (let index = 0; index < count; index += 1) {
+    const path = pool[(seed + index * 7) % pool.length];
+    if (used.has(path)) continue;
+    used.add(path);
+    const working = project.files.find((file) => file.path === path);
+    if (working) {
+      files.push({ ...working, staged: false, origPath: null });
+      continue;
+    }
+    const status = statuses[(seed + index * 3) % statuses.length];
+    const diff = mockCommitDiff(project, path, status);
+    files.push({
+      path,
+      status,
+      staged: false,
+      origPath: null,
+      add: status === "D" ? 0 : diff.split("\n").filter((line) => line.startsWith("+")).length,
+      del: status === "A" ? 0 : diff.split("\n").filter((line) => line.startsWith("-")).length,
+      binary: false,
+      diff
+    });
+  }
+  return files;
+}
+
+function resetChatCommit() {
+  state.chatCommitSha = null;
+  state.chatCommitMessage = "";
+  state.chatCommitFiles = [];
+  state.chatCommitSelectedFile = null;
+  state.chatCommitPaneMode = "preview";
+}
+
+function selectChatCommit(row) {
+  const sha = row.dataset.commitSha || "";
+  if (!sha || state.chatCommitSha === sha) return;
+  const commit = getProject().history.find((candidate) => candidate.sha === sha);
+  state.chatCommitSha = sha;
+  state.chatCommitMessage = row.dataset.commitMessage || (commit && commit.message) || "";
+  state.chatCommitFiles = commit ? mockCommitFiles(getProject(), commit) : [];
+  state.chatCommitSelectedFile = null;
+  state.chatCommitPaneMode = "preview";
+  $("#chatDetail").innerHTML = "";
+  $("#chatChanges").scrollTop = 0;
+  renderChatHistory();
+  renderChatSide();
+}
+
+function selectChatCommitFile(path) {
+  if (!state.chatCommitSha) return;
+  if (!state.chatCommitFiles.some((file) => file.path === path)) return;
+  state.chatCommitSelectedFile = path;
+  state.chatCommitPaneMode = "preview";
+  state.chatPreviewOpen = true;
+  ancestorsOf(path).forEach((folder) => state.chatTreeCollapsed.delete(folder));
+  renderChatSide();
+}
+
+function exitChatCommitMode() {
+  if (!state.chatCommitSha) return;
+  resetChatCommit();
+  $("#chatDetail").innerHTML = "";
+  $("#chatChanges").scrollTop = 0;
+  renderChatHistory();
+  renderChatSide();
+}
+
 function renderChatDetail() {
   const project = getProject();
   const pane = $("#chatDetail");
+  if (state.chatCommitSha) {
+    const file = state.chatCommitFiles.find((candidate) => candidate.path === state.chatCommitSelectedFile);
+    if (!file) {
+      pane.innerHTML = `<div class="chat-detail-empty">Select a changed file to preview its contents.</div>`;
+      return;
+    }
+    if (state.chatCommitPaneMode === "diff" && !file.diff) state.chatCommitPaneMode = "preview";
+    const entry = { path: file.path, kind: "file", change: file, content: commitFileContent(project, file.path) };
+    pane.innerHTML = fileDetailHTML(project, entry, state.chatCommitPaneMode, true, { sha: state.chatCommitSha });
+    return;
+  }
   const file = project.files.find((candidate) => candidate.path === state.chatSelectedFile);
   if (!file) {
     pane.innerHTML = `<div class="chat-detail-empty">Select a changed file to preview its contents.</div>`;
@@ -10206,8 +10368,64 @@ function renderChatDetail() {
   pane.innerHTML = fileDetailHTML(project, { path: file.path, kind: "file", change: file }, state.chatPaneMode, true);
 }
 
+function renderChatCommitSide() {
+  const project = getProject();
+  const files = state.chatCommitFiles;
+  const side = $("#chatSide");
+  const head = $("#chatSideHead");
+  const changes = $("#chatChanges");
+  const panel = $("#chatPanel");
+  if (!side || !head || !changes) return;
+  if (panel) panel.classList.toggle("is-preview-closed", !state.chatPreviewOpen);
+  const previousScroll = changes.scrollTop;
+  const short = (state.chatCommitSha || "").slice(0, 7);
+  const add = files.reduce((sum, file) => sum + file.add, 0);
+  const del = files.reduce((sum, file) => sum + file.del, 0);
+  const stats = files.length
+    ? `<span class="csh-file-count">${plural(files.length, "file")} changed</span><span class="diff-add">+${add}</span><span class="diff-del">−${del}</span>`
+    : `<span class="csh-commit-note">No changed files</span>`;
+
+  head.innerHTML = `<div class="csh-row">
+    <div class="csh-title">${icon("git-commit")}<span class="eyebrow">Changed File Tree</span><span class="csh-count">${files.length}</span></div>
+    <div class="csh-actions">
+      <button class="csh-open" data-action="show-worktree" title="Back to the working tree changes">${icon("folder")}Working tree</button>
+    </div>
+  </div>
+  <div class="csh-meta"><span class="csh-sha" title="${esc(state.chatCommitSha || "")}">${esc(short)}</span><span class="csh-commit-msg" title="${esc(state.chatCommitMessage)}">${esc(state.chatCommitMessage)}</span>${stats}</div>`;
+
+  side.classList.toggle("is-empty", files.length === 0);
+  if (!files.length) {
+    changes.innerHTML = `<div class="chat-side-empty">
+      <span class="e-icon">${icon("git-commit")}</span>
+      <h4>No changed files</h4>
+      <p>This commit did not change any files relative to its parent.</p>
+    </div>`;
+    return;
+  }
+  if (state.chatCommitSelectedFile && !files.some((file) => file.path === state.chatCommitSelectedFile)) {
+    state.chatCommitSelectedFile = null;
+  }
+
+  changes.innerHTML = chatTreeNodes(buildTreeFromEntries(files.map((file) => ({ path: file.path, kind: "file", target: null, change: file }))), 0, true);
+  changes.scrollTop = previousScroll;
+  if (state.chatPreviewOpen) {
+    const selectedRow = changes.querySelector(".tree-row.file.is-selected");
+    if (selectedRow) {
+      const rowRect = selectedRow.getBoundingClientRect();
+      const boxRect = changes.getBoundingClientRect();
+      if (rowRect.top < boxRect.top) changes.scrollTop -= boxRect.top - rowRect.top;
+      else if (rowRect.bottom > boxRect.bottom) changes.scrollTop += rowRect.bottom - boxRect.bottom;
+    }
+    renderChatDetail();
+  }
+}
+
 function renderChatSide() {
   const project = getProject();
+  if (state.chatCommitSha) {
+    renderChatCommitSide();
+    return;
+  }
   const stats = projectFileStats(project);
   const side = $("#chatSide");
   const head = $("#chatSideHead");
@@ -10434,6 +10652,7 @@ function selectProject(id) {
   state.chatSelectedFile = pickChatFile(p);
   state.chatPreviewOpen = false;
   state.chatPaneMode = "preview";
+  resetChatCommit();
   $("#commitMessage").value = p.commitDraft || "";
   renderAll();
   $("#changesPane").scrollTop = 0;
@@ -10949,7 +11168,17 @@ function init() {
     historySearch.focus();
   });
   $("#chatHistoryList").addEventListener("click", (e) => {
-    if (e.target.closest("[data-load-older-history]")) loadOlderChatHistory();
+    if (e.target.closest("[data-load-older-history]")) {
+      loadOlderChatHistory();
+      return;
+    }
+    const hash = e.target.closest("[data-copy-sha]");
+    if (hash) {
+      copyText(hash.dataset.copySha, `Copied ${hash.dataset.copySha} to clipboard`);
+      return;
+    }
+    const row = e.target.closest("[data-commit-sha]");
+    if (row) selectChatCommit(row);
   });
 
   // Tabs & tab search
@@ -11065,6 +11294,7 @@ function init() {
     }
     const fileRef = e.target.closest("[data-chat-file]");
     if (fileRef) {
+      exitChatCommitMode();
       selectChatFile(fileRef.dataset.chatFile);
       return;
     }
@@ -11093,7 +11323,9 @@ function init() {
       return;
     }
     const row = e.target.closest("[data-chat-file]");
-    if (row) selectChatFile(row.dataset.chatFile);
+    if (!row) return;
+    if (state.chatCommitSha) selectChatCommitFile(row.dataset.chatFile);
+    else selectChatFile(row.dataset.chatFile);
   });
 
   // Chat history: right-click commit actions
@@ -11173,8 +11405,13 @@ function init() {
     if (!scope) return;
     const mode = modeBtn.dataset.paneMode;
     if (scope.dataset.detailScope === "chat") {
-      if (state.chatPaneMode === mode) return;
-      state.chatPaneMode = mode;
+      if (state.chatCommitSha) {
+        if (state.chatCommitPaneMode === mode) return;
+        state.chatCommitPaneMode = mode;
+      } else {
+        if (state.chatPaneMode === mode) return;
+        state.chatPaneMode = mode;
+      }
       renderChatDetail();
     } else {
       if (state.paneMode === mode) return;
@@ -11330,6 +11567,7 @@ function init() {
     else if (action === "open-folder") openProjectFolder();
     else if (action === "open-terminal") openProjectTerminal();
     else if (action === "hide-chat-preview") hideChatPreview();
+    else if (action === "show-worktree") exitChatCommitMode();
     else if (action === "copy-path") copyText(getProject().path, "Repository path copied to clipboard");
     else if (action === "open-worktree") {
       state.fileQuery = "";

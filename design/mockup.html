@@ -4861,12 +4861,12 @@ const PROJECTS = [
       }
     ],
     history: [
-      { sha: "9f2c1a4", message: "Refine token refresh & session handoff", author: "Maya Chen", when: "2h ago", refs: ["main", "release/2.3", "v2.3.1", "nightly"], parents: ["b7d1e02"], stats: [38, 19] },
+      { sha: "9f2c1a4", message: "Refine token refresh & session handoff", author: "Maya Chen", when: "2h ago", refs: ["main", "release/2.3", "v2.3.1", "nightly", "origin/main", "upstream/main"], parents: ["b7d1e02"], stats: [38, 19] },
       { sha: "b7d1e02", message: "Merge branch 'feature/oauth-pkce' into main", author: "Theo Park", when: "4h ago", refs: [], parents: ["a1e77c9", "3c4d5e6"], stats: [64, 8], merge: true },
-      { sha: "3c4d5e6", message: "Add PKCE verifier to OAuth callback", author: "Theo Park", when: "5h ago", refs: ["feature/oauth-pkce"], parents: ["92b0c1f"], stats: [96, 12] },
+      { sha: "3c4d5e6", message: "Add PKCE verifier to OAuth callback", author: "Theo Park", when: "5h ago", refs: ["feature/oauth-pkce", "origin/feature/oauth-pkce"], parents: ["92b0c1f"], stats: [96, 12] },
       { sha: "92b0c1f", message: "Persist verifier in session storage", author: "Theo Park", when: "6h ago", refs: [], parents: ["71d9f0a"], stats: [41, 7] },
       { sha: "71d9f0a", message: "Guard token refresh against duplicate calls", author: "Theo Park", when: "8h ago", refs: [], parents: ["a1e77c9"], stats: [28, 9] },
-      { sha: "a1e77c9", message: "Polish sign-in error states", author: "Maya Chen", when: "yesterday", refs: [], parents: ["0d33b87"], stats: [52, 16] },
+      { sha: "a1e77c9", message: "Polish sign-in error states", author: "Maya Chen", when: "yesterday", refs: ["fix/session-timeout"], parents: ["0d33b87"], stats: [52, 16] },
       { sha: "0d33b87", message: "Bump esbuild to 0.24.2", author: "Sofia Ruiz", when: "yesterday", refs: [], parents: ["5a66c22"], stats: [6, 6] },
       { sha: "5a66c22", message: "Initialize release checks pipeline", author: "Maya Chen", when: "2d ago", refs: ["v2.3.0"], parents: [], stats: [0, 0] }
     ]
@@ -4885,11 +4885,11 @@ const PROJECTS = [
     activity: [4, 6, 3, 5, 8, 7, 9, 4, 6, 8, 11, 7],
     files: [],
     history: [
-      { sha: "7c1e9d2", message: "Add sliding-window limiter middleware", author: "Priya Raman", when: "31m ago", refs: ["feat/rate-limits"], parents: ["1b884de"], stats: [186, 12] },
+      { sha: "7c1e9d2", message: "Add sliding-window limiter middleware", author: "Priya Raman", when: "31m ago", refs: ["feat/rate-limits", "origin/feat-rate-limits"], parents: ["1b884de"], stats: [186, 12] },
       { sha: "1b884de", message: "Expose rate-limit headers on responses", author: "Priya Raman", when: "1h ago", refs: [], parents: ["59c9fa1"], stats: [64, 8] },
       { sha: "59c9fa1", message: "Merge branch 'main' into feat/rate-limits", author: "Priya Raman", when: "3h ago", refs: [], parents: ["0a2b6c7", "e2f81b0"], stats: [12, 4], merge: true },
       { sha: "e2f81b0", message: "Refactor limiter store interface", author: "Dev Patel", when: "4h ago", refs: [], parents: ["d8c2f43"], stats: [92, 41] },
-      { sha: "0a2b6c7", message: "Release v0.18.2", author: "Priya Raman", when: "5h ago", refs: ["origin/main", "v0.18.2"], parents: ["d8c2f43"], stats: [6, 6] },
+      { sha: "0a2b6c7", message: "Release v0.18.2", author: "Priya Raman", when: "5h ago", refs: ["main", "release/0.18", "origin/main", "mirror/main", "v0.18.2"], parents: ["d8c2f43"], stats: [6, 6] },
       { sha: "d8c2f43", message: "Add Redis-backed limiter store", author: "Dev Patel", when: "6h ago", refs: [], parents: ["f17a0c3"], stats: [144, 22] },
       { sha: "f17a0c3", message: "Document limiter rollout plan", author: "Priya Raman", when: "yesterday", refs: [], parents: ["a64d112"], stats: [38, 0] },
       { sha: "a64d112", message: "Bootstrap rate limit middleware", author: "Priya Raman", when: "2d ago", refs: [], parents: [], stats: [57, 3] }
@@ -4954,9 +4954,9 @@ const PROJECTS = [
       }
     ],
     history: [
-      { sha: "3ed9a10", message: "Tune focus ring contrast for WCAG AA", author: "Sofia Ruiz", when: "6h ago", refs: ["main"], parents: ["c92f4ba"], stats: [18, 9] },
+      { sha: "3ed9a10", message: "Tune focus ring contrast for WCAG AA", author: "Sofia Ruiz", when: "6h ago", refs: ["main", "origin/main"], parents: ["c92f4ba"], stats: [18, 9] },
       { sha: "c92f4ba", message: "Merge branch 'docs/color-tokens' into main", author: "Sofia Ruiz", when: "8h ago", refs: [], parents: ["ac61d02", "7f3e21a"], stats: [30, 2], merge: true },
-      { sha: "7f3e21a", message: "Document semantic color tokens", author: "Noah Kim", when: "10h ago", refs: ["docs/color-tokens"], parents: ["bd41e70"], stats: [120, 4] },
+      { sha: "7f3e21a", message: "Document semantic color tokens", author: "Noah Kim", when: "10h ago", refs: ["docs/color-tokens", "origin/docs/color-tokens"], parents: ["bd41e70"], stats: [120, 4] },
       { sha: "ac61d02", message: "Ship dark surface scale", author: "Sofia Ruiz", when: "yesterday", refs: [], parents: ["bd41e70"], stats: [64, 12] },
       { sha: "bd41e70", message: "Rename surface scale tokens", author: "Noah Kim", when: "yesterday", refs: [], parents: ["5e0c813"], stats: [44, 44] },
       { sha: "5e0c813", message: "Add motion tokens", author: "Sofia Ruiz", when: "2d ago", refs: [], parents: ["91d7a2f"], stats: [32, 5] },
@@ -5058,10 +5058,10 @@ const PROJECTS = [
       }
     ],
     history: [
-      { sha: "4b9d0e1", message: "Switch to starship prompt config", author: "Maya Chen", when: "1d ago", refs: ["main"], parents: ["e18a2c7"], stats: [38, 12] },
+      { sha: "4b9d0e1", message: "Switch to starship prompt config", author: "Maya Chen", when: "1d ago", refs: ["main", "origin/main"], parents: ["e18a2c7"], stats: [38, 12] },
       { sha: "e18a2c7", message: "Add dotfiles sync script", author: "Maya Chen", when: "2d ago", refs: [], parents: ["c07b3d9"], stats: [24, 0] },
       { sha: "c07b3d9", message: "Merge pull request #7 from dotfiles/nvim", author: "Maya Chen", when: "3d ago", refs: [], parents: ["a3f90b2", "5b12c8e"], stats: [12, 3], merge: true },
-      { sha: "5b12c8e", message: "Add LazyVim bootstrap", author: "Maya Chen", when: "3d ago", refs: ["dotfiles/nvim"], parents: ["f31a0d4"], stats: [67, 2] },
+      { sha: "5b12c8e", message: "Add LazyVim bootstrap", author: "Maya Chen", when: "3d ago", refs: ["dotfiles/nvim", "origin/nvim"], parents: ["f31a0d4"], stats: [67, 2] },
       { sha: "a3f90b2", message: "Set git aliases for stacked branches", author: "Maya Chen", when: "4d ago", refs: [], parents: ["f31a0d4"], stats: [9, 1] },
       { sha: "f31a0d4", message: "Initialize dotfiles repo structure", author: "Maya Chen", when: "6d ago", refs: ["v1.0.0"], parents: [], stats: [120, 0] }
     ]
@@ -10062,14 +10062,14 @@ function renderChatHistory() {
     : project.history;
   const graphRows = query ? null : computeGraph(graphCommits);
   const rowOffset = showWorktree ? 1 : 0;
-  const remoteNames = getProjectRemotes().map((remote) => remote.name);
   const scrollTop = list.scrollTop;
   const worktreeHTML = showWorktree ? chatWorktreeRowHTML(project, graphRows[0]) : "";
   list.innerHTML = worktreeHTML + project.history.map((commit, index) => {
     if (query && !historyMatchesQuery(commit, query)) return "";
     const isHead = index === 0;
-    const refNames = (commit.refs || [])
-      .filter((ref) => !remoteNames.some((name) => ref.startsWith(`${name}/`)) && !ref.endsWith("/HEAD"));
+    // Every branch marker is shown, including remote-tracking refs; only the
+    // `origin/HEAD -> origin/main` symref alias is redundant.
+    const refNames = (commit.refs || []).filter((ref) => !ref.endsWith("/HEAD"));
     const refs = refNames.map(refPill).join("");
     const stackedRefs = refNames.length > 2;
     const stats = commit.stats && (commit.stats[0] || commit.stats[1])

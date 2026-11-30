@@ -3985,6 +3985,9 @@ function handlePiEvent(event: PiEvent): void {
       renderChatThread({ forceBottom: true });
       syncChatComposer();
     }
+    // The agent may have changed files with its tools; re-read the repository
+    // so the working tree, counts, and history reflect the finished task.
+    if (state.repo?.path === repoPath) void refreshRepo({ silent: true });
     return;
   }
 

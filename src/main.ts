@@ -351,6 +351,13 @@ const state: AppState = {
   chatSelectedFile: null,
   chatTreeCollapsed: new Set<string>(),
   chatPreviewOpen: false,
+  chatCommitSha: null,
+  chatCommitMessage: '',
+  chatCommitFiles: [],
+  chatCommitSelectedFile: null,
+  chatCommitPaneMode: 'preview',
+  chatCommitLoading: false,
+  chatCommitError: null,
   historyLoading: false,
   historyError: null,
   historyQuery: '',
@@ -952,6 +959,7 @@ async function loadRepo(repoPath: string | null | undefined, { initial = false }
     expandTreeAncestors(state.selectedFile);
     state.chatSelectedFile = pickChatFile(state.repo);
     state.chatPaneMode = 'preview';
+    resetChatCommit();
     state.fileQuery = '';
     state.worktrees = [];
     state.worktreesError = null;
@@ -4088,30 +4096,38 @@ function resetChat(): void {
 /* ============================================================
    Chat side: changed files + selected preview
    ============================================================ */
-function chatTreeNodes(nodes: RepoTreeNode[], depth = 0): string {
+function chatTreeNodes(nodes: RepoTreeNode[], depth = 0, commitMode = false): string {
   return nodes.map((node) => {
     if (node.type === 'folder') {
       const open = !state.chatTreeCollapsed.has(node.path);
       const badge = node.changed
-        ? `<span class="folder-change${node.staged === node.changed ? ' all-staged' : ''}" title="${plural(node.changed, 'changed file')} · ${node.staged} staged"><i></i>${node.changed}</span>`
+        ? commitMode
+          ? `<span class="folder-change" title="${plural(node.changed, 'changed file')}"><i></i>${node.changed}</span>`
+          : `<span class="folder-change${node.staged === node.changed ? ' all-staged' : ''}" title="${plural(node.changed, 'changed file')} · ${node.staged} staged"><i></i>${node.changed}</span>`
         : '';
       return `<div class="tree-row folder" data-chat-folder="${esc(node.path)}" style="--depth:${depth}" title="${esc(node.path)}">
         ${icon('chevron-right', `caret${open ? ' open' : ''}`)}
         ${icon('folder', 'folder-ico')}
         <span class="tree-label">${esc(node.name)}</span>
         ${badge}
-      </div>` + (open ? chatTreeNodes(node.children, depth + 1) : '');
+      </div>` + (open ? chatTreeNodes(node.children, depth + 1, commitMode) : '');
     }
     const change = node.change;
     if (!change) return '';
-    const selected = state.chatPreviewOpen && state.chatSelectedFile === node.path;
+    const selected = state.chatPreviewOpen && (commitMode ? state.chatCommitSelectedFile : state.chatSelectedFile) === node.path;
     const [base, ext] = splitFileExt(node.name);
     const stats = change.binary
       ? '<span class="diff-del">binary</span>'
       : `${change.add ? `<span class="diff-add">+${change.add}</span>` : ''}${change.del ? `<span class="diff-del">−${change.del}</span>` : ''}`;
+    const stage = commitMode
+      ? '<span class="stage-slot"></span>'
+      : `<button class="stage-check${change.staged ? ' checked' : ''}" data-stage="${esc(node.path)}" aria-pressed="${change.staged}" aria-label="${change.staged ? 'Unstage' : 'Stage'} ${esc(node.path)}" title="${change.staged ? 'Unstage file' : 'Stage file'}">${icon('check')}</button>`;
+    const stateNote = commitMode
+      ? change.origPath ? ` · renamed from ${change.origPath}` : ''
+      : change.staged ? ' · staged' : '';
     return `<div class="tree-row file${selected ? ' is-selected' : ''}" data-chat-file="${esc(node.path)}" data-kind="file" style="--depth:${depth}" title="${esc(node.path)} — click to preview">
-      <button class="stage-check${change.staged ? ' checked' : ''}" data-stage="${esc(node.path)}" aria-pressed="${change.staged}" aria-label="${change.staged ? 'Unstage' : 'Stage'} ${esc(node.path)}" title="${change.staged ? 'Unstage file' : 'Stage file'}">${icon('check')}</button>
-      <span class="status-badge status-${change.status}${change.staged ? ' is-staged' : ''}" title="${statusName(change.status)}${change.staged ? ' · staged' : ''}">${change.status}</span>
+      ${stage}
+      <span class="status-badge status-${change.status}${!commitMode && change.staged ? ' is-staged' : ''}" title="${statusName(change.status)}${stateNote}">${change.status}</span>
       <span class="tree-label">${esc(base)}<span class="ext">${esc(ext)}</span></span>
       <span class="file-diff">${stats}</span>
     </div>`;
@@ -4275,7 +4291,8 @@ function chatHistoryRowHTML(commit: GitCommit, index: number, rows: GraphRow[], 
     ? `<span class="chat-history-stats"><span class="diff-add">+${commit.stats[0]}</span><span class="diff-del">−${commit.stats[1]}</span></span>`
     : '';
   const isRoot = commit.parents.length === 0;
-  return `<div class="chat-history-row${isHead ? ' is-head' : ''}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || '').slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}">
+  const isSelected = state.chatCommitSha === commit.sha;
+  return `<div class="chat-history-row${isHead ? ' is-head' : ''}${isSelected ? ' is-selected' : ''}" data-commit-sha="${esc(commit.sha)}" data-commit-short="${esc((commit.sha || '').slice(0, 7))}" data-commit-message="${esc(commit.message)}" data-commit-root="${isRoot}" title="${esc(commit.message)}" aria-selected="${isSelected}">
       ${showGraph ? `<div class="chat-history-graph">${graphSVG(rows[index], isHead, commit)}</div>` : ''}
       <div class="chat-history-main">
         ${stackedRefs ? `<div class="chat-history-refs-line">${refs}</div>` : ''}
@@ -4530,6 +4547,10 @@ async function runCommitHistoryAction(action: 'cherry-pick' | 'revert' | 'squash
 
 function renderChatSide(): void {
   if (!state.repo) return;
+  if (state.chatCommitSha) {
+    renderChatCommitSide();
+    return;
+  }
   const repo = state.repo;
   const files = repo.files;
   const staged = files.filter((file) => file.staged).length;
@@ -4586,6 +4607,86 @@ function renderChatSide(): void {
   if (state.activeTab === 'chat' && state.chatPreviewOpen) renderDetail('chat');
 }
 
+/** The changed-file tree for a commit selected in the history column. */
+function renderChatCommitSide(): void {
+  const repo = state.repo;
+  if (!repo) return;
+  const files = state.chatCommitFiles;
+  const side = $('#chatSide');
+  const head = $('#chatSideHead');
+  const changes = $('#chatChanges');
+  const panel = $('#chatPanel');
+  if (!side || !head || !changes) return;
+  panel?.classList.toggle('is-preview-closed', !state.chatPreviewOpen);
+  const previousScroll = changes.scrollTop;
+  const short = (state.chatCommitSha || '').slice(0, 7);
+  const add = files.reduce((sum, file) => sum + file.add, 0);
+  const del = files.reduce((sum, file) => sum + file.del, 0);
+  const stats = state.chatCommitLoading
+    ? '<span class="csh-commit-note">Loading changed files…</span>'
+    : files.length
+      ? `<span class="csh-file-count">${plural(files.length, 'file')} changed</span><span class="diff-add">+${add}</span><span class="diff-del">−${del}</span>`
+      : '<span class="csh-commit-note">No changed files</span>';
+
+  head.innerHTML = `<div class="csh-row">
+    <div class="csh-title">${icon('git-commit')}<span class="eyebrow">Changed File Tree</span><span class="csh-count">${state.chatCommitLoading ? '…' : files.length}</span></div>
+    <div class="csh-actions">
+      <button class="csh-open" data-action="show-worktree" title="Back to the working tree changes">${icon('folder')}Working tree</button>
+    </div>
+  </div>
+  <div class="csh-meta"><span class="csh-sha" title="${esc(state.chatCommitSha || '')}">${esc(short)}</span><span class="csh-commit-msg" title="${esc(state.chatCommitMessage)}">${esc(state.chatCommitMessage)}</span>${stats}</div>`;
+
+  side.classList.toggle('is-empty', !state.chatCommitLoading && files.length === 0);
+  if (state.chatCommitLoading) {
+    changes.innerHTML = `<div class="chat-side-empty">
+      <span class="spinner" aria-hidden="true"></span>
+      <h4>Loading commit…</h4>
+      <p>Reading the files ${esc(short)} changed.</p>
+    </div>`;
+    if (state.activeTab === 'chat' && state.chatPreviewOpen) renderDetail('chat');
+    return;
+  }
+  if (state.chatCommitError) {
+    changes.innerHTML = `<div class="chat-side-empty">
+      <span class="e-icon is-warn">${icon('alert')}</span>
+      <h4>Could not load this commit</h4>
+      <p>${esc(state.chatCommitError)}</p>
+      <button class="csh-open" data-action="retry-commit-files">${icon('refresh')}Retry</button>
+    </div>`;
+    if (state.activeTab === 'chat' && state.chatPreviewOpen) renderDetail('chat');
+    return;
+  }
+  if (!files.length) {
+    changes.innerHTML = `<div class="chat-side-empty">
+      <span class="e-icon">${icon('git-commit')}</span>
+      <h4>No changed files</h4>
+      <p>This commit did not change any files relative to its parent.</p>
+    </div>`;
+    if (state.activeTab === 'chat' && state.chatPreviewOpen) renderDetail('chat');
+    return;
+  }
+  if (state.chatCommitSelectedFile && !files.some((file) => file.path === state.chatCommitSelectedFile)) {
+    state.chatCommitSelectedFile = null;
+  }
+
+  changes.innerHTML = chatTreeNodes(
+    buildRepoTree(files.map((file) => ({ path: file.path, kind: 'file', target: null, change: file })), false),
+    0,
+    true
+  );
+  changes.scrollTop = previousScroll;
+  if (state.chatPreviewOpen) {
+    const selectedRow = changes.querySelector<HTMLElement>('.tree-row.file.is-selected');
+    if (selectedRow) {
+      const rowRect = selectedRow.getBoundingClientRect();
+      const boxRect = changes.getBoundingClientRect();
+      if (rowRect.top < boxRect.top) changes.scrollTop -= boxRect.top - rowRect.top;
+      else if (rowRect.bottom > boxRect.bottom) changes.scrollTop += rowRect.bottom - boxRect.bottom;
+    }
+  }
+  if (state.activeTab === 'chat' && state.chatPreviewOpen) renderDetail('chat');
+}
+
 function hideChatPreview(): void {
   if (!state.chatPreviewOpen) return;
   state.chatPreviewOpen = false;
@@ -4602,6 +4703,80 @@ function selectChatFile(filePath: string): void {
   state.chatPaneMode = 'preview';
   state.chatPreviewOpen = true;
   for (const folder of ancestorsOf(filePath)) state.chatTreeCollapsed.delete(folder);
+  renderChatSide();
+}
+
+let chatCommitSeq = 0;
+
+function resetChatCommit(): void {
+  chatCommitSeq += 1;
+  state.chatCommitSha = null;
+  state.chatCommitMessage = '';
+  state.chatCommitFiles = [];
+  state.chatCommitSelectedFile = null;
+  state.chatCommitPaneMode = 'preview';
+  state.chatCommitLoading = false;
+  state.chatCommitError = null;
+}
+
+/** Loads the changed files for a commit and shows them in the side tree. */
+async function selectChatCommit(sha: string, message: string): Promise<void> {
+  const repo = state.repo;
+  if (!repo || !sha) return;
+  if (state.chatCommitSha === sha && !state.chatCommitError && !state.chatCommitLoading) return;
+  const requestId = ++chatCommitSeq;
+  state.chatCommitSha = sha;
+  state.chatCommitMessage = message;
+  state.chatCommitFiles = [];
+  state.chatCommitSelectedFile = null;
+  state.chatCommitPaneMode = 'preview';
+  state.chatCommitLoading = true;
+  state.chatCommitError = null;
+  clearDetail('chat');
+  const tree = $('#chatChanges');
+  if (tree) tree.scrollTop = 0;
+  renderChatHistory();
+  renderChatSide();
+  try {
+    const files = await api.getCommitFiles(repo.path, sha);
+    if (requestId !== chatCommitSeq || state.repo?.path !== repo.path) return;
+    state.chatCommitFiles = files;
+  } catch (error) {
+    if (requestId !== chatCommitSeq || state.repo?.path !== repo.path) return;
+    state.chatCommitError = errorText(error);
+  } finally {
+    if (requestId === chatCommitSeq && state.repo?.path === repo.path) {
+      state.chatCommitLoading = false;
+      renderChatSide();
+    }
+  }
+}
+
+function retryChatCommit(): void {
+  if (!state.chatCommitSha) return;
+  const sha = state.chatCommitSha;
+  const message = state.chatCommitMessage;
+  state.chatCommitSha = null;
+  void selectChatCommit(sha, message);
+}
+
+function selectChatCommitFile(filePath: string): void {
+  if (!state.chatCommitSha) return;
+  if (!state.chatCommitFiles.some((file) => file.path === filePath)) return;
+  state.chatCommitSelectedFile = filePath;
+  state.chatCommitPaneMode = 'preview';
+  state.chatPreviewOpen = true;
+  for (const folder of ancestorsOf(filePath)) state.chatTreeCollapsed.delete(folder);
+  renderChatSide();
+}
+
+function exitChatCommitMode(): void {
+  if (!state.chatCommitSha) return;
+  resetChatCommit();
+  clearDetail('chat');
+  const tree = $('#chatChanges');
+  if (tree) tree.scrollTop = 0;
+  renderChatHistory();
   renderChatSide();
 }
 
@@ -4642,11 +4817,13 @@ function detailActive(scope: DetailScope): boolean {
 }
 
 function detailStateFor(scope: DetailScope): DetailHandle {
-  return {
-    path: scope === 'main' ? state.selectedFile : state.chatSelectedFile,
-    mode: scope === 'main' ? state.paneMode : state.chatPaneMode,
-    container: scope === 'main' ? $('#diffPane') : $('#chatDetail')
-  };
+  if (scope === 'main') {
+    return { path: state.selectedFile, mode: state.paneMode, container: $('#diffPane') };
+  }
+  if (state.chatCommitSha) {
+    return { path: state.chatCommitSelectedFile, mode: state.chatCommitPaneMode, container: $('#chatDetail') };
+  }
+  return { path: state.chatSelectedFile, mode: state.chatPaneMode, container: $('#chatDetail') };
 }
 
 function canDiffEntry(entry: RepoEntry | null, change: GitStatusFile | null): boolean {
@@ -4654,8 +4831,12 @@ function canDiffEntry(entry: RepoEntry | null, change: GitStatusFile | null): bo
   return !NON_DIFF_EXTENSIONS.has(extensionOf(entry.path));
 }
 
-function previewLoaderText(filePath: string, mode: PaneMode): { main: string; sub: string } {
-  if (mode === 'diff') return { main: 'Loading diff…', sub: 'Comparing this file with the index.' };
+function previewLoaderText(filePath: string, mode: PaneMode, commitMode = false): { main: string; sub: string } {
+  if (mode === 'diff') {
+    return commitMode
+      ? { main: 'Loading diff…', sub: 'Comparing this file with the parent commit.' }
+      : { main: 'Loading diff…', sub: 'Comparing this file with the index.' };
+  }
   const ext = extensionOf(filePath);
   if (OFFICE_EXTENSIONS.has(ext)) return { main: 'Converting document…', sub: 'LibreOffice is preparing a PDF preview.' };
   if (ext === 'pdf') return { main: 'Rendering PDF…', sub: 'Loading pages with PDF.js.' };
@@ -4714,11 +4895,13 @@ function linkDetailHTML(entry: RepoEntry, change: GitStatusFile | null, showClos
     </div>`;
 }
 
-function detailShellHTML(entry: RepoEntry, change: GitStatusFile | null, mode: PaneMode, showClose = false): string {
+function detailShellHTML(entry: RepoEntry, change: GitStatusFile | null, mode: PaneMode, showClose = false, commitShort: string | null = null): string {
   const canDiff = canDiffEntry(entry, change);
   const safeMode = mode === 'diff' && canDiff ? 'diff' : 'preview';
-  const modeChip = change ? (change.staged ? 'Staged' : 'Working tree') : 'Clean';
-  const context = safeMode === 'preview' ? 'current contents' : `compared to ${change?.staged ? 'HEAD' : 'index'}`;
+  const modeChip = commitShort ? `Commit ${commitShort}` : change ? (change.staged ? 'Staged' : 'Working tree') : 'Clean';
+  const context = commitShort
+    ? safeMode === 'preview' ? 'content at this commit' : 'compared to the parent commit'
+    : safeMode === 'preview' ? 'current contents' : `compared to ${change?.staged ? 'HEAD' : 'index'}`;
   const kind = safeMode === 'preview' ? 'Loading preview…' : 'Loading diff…';
   const switchHTML = `<div class="pane-switch" role="group" aria-label="File view">
     <button type="button" data-pane-mode="preview" class="${safeMode === 'preview' ? 'is-active' : ''}" aria-pressed="${safeMode === 'preview'}">${icon('file-code')}Preview</button>
@@ -4757,16 +4940,23 @@ function renderDetail(scope: DetailScope, { force = false }: { force?: boolean }
     return;
   }
 
-  const entry: RepoEntry = entryForPath(path) || { path, kind: 'file', target: null, change: changeForPath(path) };
-  const change = changeForPath(path);
+  const commitFile = scope === 'chat' && state.chatCommitSha
+    ? state.chatCommitFiles.find((file) => file.path === path) || null
+    : null;
+  const entry: RepoEntry = commitFile
+    ? { path, kind: 'file', target: null, change: commitFile }
+    : entryForPath(path) || { path, kind: 'file', target: null, change: changeForPath(path) };
+  const change = commitFile || changeForPath(path);
+  const commitShort = scope === 'chat' && state.chatCommitSha ? state.chatCommitSha.slice(0, 7) : null;
   const canDiff = canDiffEntry(entry, change);
   const activeMode: PaneMode = mode === 'diff' && canDiff ? 'diff' : 'preview';
   if (activeMode !== mode) {
     if (scope === 'main') state.paneMode = activeMode;
+    else if (commitShort) state.chatCommitPaneMode = activeMode;
     else state.chatPaneMode = activeMode;
   }
 
-  const key = `${repo._version}|${path}|${activeMode}|${change?.staged || false}|${change?.status || 'clean'}`;
+  const key = `${repo._version}|${path}|${activeMode}|${change?.staged || false}|${change?.status || 'clean'}|${commitShort || 'worktree'}`;
   const detail = state.detail[scope];
   if (!force && detail.key === key && container.firstElementChild) return;
 
@@ -4779,10 +4969,10 @@ function renderDetail(scope: DetailScope, { force = false }: { force?: boolean }
     return;
   }
 
-  container.innerHTML = detailShellHTML(entry, change, activeMode, scope === 'chat');
+  container.innerHTML = detailShellHTML(entry, change, activeMode, scope === 'chat', commitShort);
   const slot = container.querySelector<HTMLElement>('[data-preview-slot]');
   const kindEl = container.querySelector<HTMLElement>('[data-detail-kind]');
-  const loader = previewLoaderText(path, activeMode);
+  const loader = previewLoaderText(path, activeMode, !!commitShort);
   if (slot) {
     slot.innerHTML = `<div class="preview-loading"><span class="spinner"></span><span>${esc(loader.main)}</span>${loader.sub ? `<span class="sub">${esc(loader.sub)}</span>` : ''}</div>`;
   }
@@ -4796,7 +4986,7 @@ function renderDetail(scope: DetailScope, { force = false }: { force?: boolean }
     }
   };
 
-  void loadDetailBody(scope, token, entry, change, activeMode, slot, kindEl, callbacks);
+  void loadDetailBody(scope, token, entry, change, activeMode, slot, kindEl, callbacks, state.chatCommitSha);
 }
 
 async function loadDetailBody(
@@ -4807,7 +4997,8 @@ async function loadDetailBody(
   mode: PaneMode,
   slot: HTMLElement | null,
   kindEl: HTMLElement | null,
-  callbacks: PreviewCallbacks
+  callbacks: PreviewCallbacks,
+  commitSha: string | null = null
 ): Promise<void> {
   if (!slot || !state.repo) return;
   const repo = state.repo;
@@ -4816,7 +5007,9 @@ async function loadDetailBody(
 
   if (mode === 'diff') {
     try {
-      const result = await api.readDiff(repo.path, path, !!change?.staged);
+      const result = commitSha
+        ? await api.readCommitDiff(repo.path, commitSha, path, change?.origPath || null)
+        : await api.readDiff(repo.path, path, !!change?.staged);
       if (!current()) return;
       if (result.binary) {
         slot.innerHTML = '';
@@ -4855,7 +5048,9 @@ async function loadDetailBody(
   }
 
   try {
-    const data = await api.readPreview(repo.path, path);
+    const data = commitSha
+      ? await api.readCommitPreview(repo.path, commitSha, path)
+      : await api.readPreview(repo.path, path);
     if (!current()) return;
     const cleanup = await mountPreview(slot, data, callbacks);
     if (!current()) {
@@ -4864,7 +5059,7 @@ async function loadDetailBody(
     }
     state.detail[scope].cleanup = cleanup;
     if (kindEl) {
-      if (data.kind !== 'link' && data.deleted) kindEl.textContent = `${kindEl.textContent || 'Preview'} · from HEAD`;
+      if (data.kind !== 'link' && data.deleted) kindEl.textContent = `${kindEl.textContent || 'Preview'} · from ${commitSha ? 'parent commit' : 'HEAD'}`;
       else if (!kindEl.textContent || kindEl.textContent === 'Loading preview…') {
         const size = data.kind === 'link' ? 0 : data.size;
         kindEl.textContent = `${fileLanguageLabel(path)} · ${fmtBytes(size)}`;
@@ -4872,20 +5067,26 @@ async function loadDetailBody(
     }
   } catch (error) {
     if (!current()) return;
-    showDetailError(slot, kindEl, errorText(error), callbacks);
+    showDetailError(slot, kindEl, errorText(error), callbacks, !!commitSha);
   }
 }
 
-function showDetailError(slot: HTMLElement | null, kindEl: HTMLElement | null, message: string, callbacks: PreviewCallbacks): void {
+function showDetailError(
+  slot: HTMLElement | null,
+  kindEl: HTMLElement | null,
+  message: string,
+  callbacks: PreviewCallbacks,
+  commitMode = false
+): void {
   if (!slot) return;
   slot.innerHTML = `<div class="preview-error">
     <span class="e-icon">${icon('alert')}</span>
     <h3>Preview unavailable</h3>
     <p>${esc(message || 'The file could not be previewed.')}</p>
-    <div class="preview-actions">
+    ${commitMode ? '' : `<div class="preview-actions">
       <button class="preview-tool-btn" data-detail-open>Open in default app</button>
       <button class="preview-tool-btn" data-detail-reveal>Show in folder</button>
-    </div>
+    </div>`}
   </div>`;
   const open = slot.querySelector('[data-detail-open]');
   const reveal = slot.querySelector('[data-detail-reveal]');
@@ -4949,6 +5150,7 @@ function selectFile(filePath: string): void {
 
 function setPaneMode(scope: DetailScope, mode: PaneMode): void {
   if (scope === 'main') state.paneMode = mode;
+  else if (state.chatCommitSha) state.chatCommitPaneMode = mode;
   else state.chatPaneMode = mode;
   renderDetail(scope, { force: true });
 }
@@ -5759,9 +5961,17 @@ function bindStaticEvents(): void {
       return;
     }
     const hash = eventTarget(event)?.closest<HTMLElement>('[data-copy-sha]');
-    if (!hash) return;
-    const sha = hash.dataset.copySha;
-    if (sha) copyText(sha, `Copied ${sha.slice(0, 7)} to clipboard`);
+    if (hash) {
+      const sha = hash.dataset.copySha;
+      if (sha) copyText(sha, `Copied ${sha.slice(0, 7)} to clipboard`);
+      return;
+    }
+    const row = eventTarget(event)?.closest<HTMLElement>('[data-commit-sha]');
+    if (!row) return;
+    const sha = row.dataset.commitSha || '';
+    if (!sha) return;
+    if (state.chatCommitSha === sha && !state.chatCommitError && !state.chatCommitLoading) return;
+    void selectChatCommit(sha, row.dataset.commitMessage || '');
   });
 
   $('#chatChanges')?.addEventListener('click', (event) => {
@@ -5786,7 +5996,9 @@ function bindStaticEvents(): void {
       return;
     }
     const row = eventTarget(event)?.closest<HTMLElement>('[data-chat-file]');
-    if (row) selectChatFile(row.dataset.chatFile || '');
+    if (!row) return;
+    if (state.chatCommitSha) selectChatCommitFile(row.dataset.chatFile || '');
+    else selectChatFile(row.dataset.chatFile || '');
   });
 
   $('#chatHistoryList')?.addEventListener('contextmenu', (event) => {
@@ -5860,6 +6072,7 @@ function bindStaticEvents(): void {
     const fileRef = eventTarget(event)?.closest<HTMLElement>('[data-chat-file]');
     if (fileRef) {
       event.preventDefault();
+      exitChatCommitMode();
       selectChatFile(fileRef.dataset.chatFile || '');
       return;
     }
@@ -6227,6 +6440,8 @@ function bindStaticEvents(): void {
       if (repoPath) copyText(repoPath, 'Repository path copied to clipboard');
     } else if (action === 'open-settings') openSettings();
     else if (action === 'open-worktree') openWorktreeFromChat();
+    else if (action === 'show-worktree') exitChatCommitMode();
+    else if (action === 'retry-commit-files') retryChatCommit();
     else if (action === 'clear-files') {
       state.fileQuery = '';
       if ($<HTMLInputElement>('#tabSearch')) $<HTMLInputElement>('#tabSearch')!.value = '';

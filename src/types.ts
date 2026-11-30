@@ -147,6 +147,14 @@ export interface AppState {
   chatSelectedFile: string | null;
   chatTreeCollapsed: Set<string>;
   chatPreviewOpen: boolean;
+  /** Commit selected in the history column; null means the working tree. */
+  chatCommitSha: string | null;
+  chatCommitMessage: string;
+  chatCommitFiles: GitStatusFile[];
+  chatCommitSelectedFile: string | null;
+  chatCommitPaneMode: PaneMode;
+  chatCommitLoading: boolean;
+  chatCommitError: string | null;
   historyLoading: boolean;
   historyError: string | null;
   historyQuery: string;

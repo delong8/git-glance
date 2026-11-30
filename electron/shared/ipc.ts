@@ -10,6 +10,7 @@ import type {
   GitLfsReport,
   GitRemoteInfo,
   GitStashInfo,
+  GitStatusFile,
   GitSubmoduleInfo,
   GitTagCheckoutResult,
   GitTagInfo,
@@ -118,6 +119,9 @@ export interface GitGlanceApi {
   pull: (repoPath: string, strategy?: PullStrategy) => Promise<string>;
   push: (repoPath: string) => Promise<string>;
   readDiff: (repoPath: string, filePath: string, staged: boolean) => Promise<FileDiff>;
+  getCommitFiles: (repoPath: string, commitSha: string) => Promise<GitStatusFile[]>;
+  readCommitDiff: (repoPath: string, commitSha: string, filePath: string, origPath?: string | null) => Promise<FileDiff>;
+  readCommitPreview: (repoPath: string, commitSha: string, filePath: string) => Promise<PreviewData>;
   readPreview: (repoPath: string, filePath: string) => Promise<PreviewData>;
   openPath: (repoPath: string, filePath: string) => Promise<true>;
   revealPath: (repoPath: string, filePath: string) => Promise<true>;

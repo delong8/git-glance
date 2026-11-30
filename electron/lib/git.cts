@@ -1784,6 +1784,162 @@ export async function getHeadFile(repoPath: string, relativePath: string): Promi
   };
 }
 
+function assertCommitSha(commitSha: unknown): string {
+  const sha = String(commitSha || '').trim();
+  if (!/^[0-9a-f]{4,64}$/i.test(sha)) throw new Error('Invalid commit SHA');
+  return sha;
+}
+
+interface CommitParentInfo {
+  sha: string;
+  parent: string | null;
+}
+
+async function commitParent(repoPath: string, commitSha: string): Promise<CommitParentInfo> {
+  const result = await runGit(repoPath, ['rev-list', '--parents', '-n', '1', commitSha], { allowFailure: true });
+  const fields = (result.stdout || '').trim().split(/\s+/).filter(Boolean);
+  if (result.failed || !fields.length || !fields[0].toLowerCase().startsWith(commitSha.toLowerCase())) {
+    throw new Error('That commit no longer exists');
+  }
+  // `rev-list --parents` yields <sha> <parent>...; merges compare against the first parent.
+  return { sha: fields[0], parent: fields.length > 1 ? fields[1] || null : null };
+}
+
+function commitStatusOf(raw: string): GitStatusCode {
+  const code = (raw || 'M').charAt(0);
+  if (code === 'A' || code === 'D' || code === 'R' || code === 'U') return code;
+  // Copies and type changes display as added/modified files.
+  if (code === 'C') return 'A';
+  return 'M';
+}
+
+/**
+ * Files a commit changed relative to its first parent. Uses `--raw -z` for the
+ * statuses and `--numstat -z` for the line counts; both sections are emitted in
+ * the same order, so they are zipped by index. Root commits compare against the
+ * empty tree through `git show`.
+ */
+export async function getCommitFiles(repoPath: string, commitSha: string): Promise<GitStatusFile[]> {
+  const sha = assertCommitSha(commitSha);
+  const args = commitParentArgs(await commitParent(repoPath, sha));
+  const result = await runGit(repoPath, [...args, '--raw', '--numstat', '-M', '-z', '--no-color', '--no-ext-diff'], {
+    allowFailure: true,
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 30_000
+  });
+  if (result.failed) throw new Error(cleanError(result, 'Could not read the commit'));
+
+  const tokens = (result.stdout || '').split('\0');
+  const files: GitStatusFile[] = [];
+  const stats: { add: number; del: number; binary: boolean }[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!token) continue;
+    if (token.startsWith(':')) {
+      const fields = token.split(' ');
+      const raw = fields[fields.length - 1] || 'M';
+      const status = commitStatusOf(raw);
+      const renamed = status === 'R' || raw.charAt(0) === 'C';
+      const origPath = renamed ? tokens[index + 1] || null : null;
+      const filePath = tokens[index + (renamed ? 2 : 1)] || '';
+      index += renamed ? 2 : 1;
+      if (!filePath) continue;
+      files.push({
+        path: filePath,
+        origPath,
+        status,
+        staged: false,
+        untracked: false,
+        indexStatus: raw,
+        worktreeStatus: '',
+        add: 0,
+        del: 0,
+        binary: false
+      });
+      continue;
+    }
+    const match = token.match(/^(-|\d+)\t(-|\d+)\t([\s\S]*)$/);
+    if (!match) continue;
+    const binary = match[1] === '-' || match[2] === '-';
+    stats.push({
+      add: binary ? 0 : Number(match[1]) || 0,
+      del: binary ? 0 : Number(match[2]) || 0,
+      binary
+    });
+    // Rename numstat entries keep the paths in the following two NUL tokens.
+    if (!match[3]) index += 2;
+  }
+
+  files.forEach((file, index) => {
+    const stat = stats[index];
+    if (!stat) return;
+    file.add = stat.add;
+    file.del = stat.del;
+    file.binary = stat.binary;
+  });
+  return files;
+}
+
+function commitParentArgs(info: CommitParentInfo): string[] {
+  return info.parent ? ['diff', info.parent, info.sha] : ['show', '--format=', info.sha];
+}
+
+/** The commit diff for one file, comparing against the first parent. */
+export async function getCommitFileDiff(
+  repoPath: string,
+  commitSha: string,
+  relativePath: string,
+  origPath?: string | null
+): Promise<FileDiff> {
+  const sha = assertCommitSha(commitSha);
+  validateRelativePath(repoPath, relativePath);
+  const paths = [relativePath];
+  if (origPath && typeof origPath === 'string' && origPath !== relativePath) {
+    validateRelativePath(repoPath, origPath);
+    paths.unshift(origPath);
+  }
+  const args = commitParentArgs(await commitParent(repoPath, sha));
+  const result = await runGit(repoPath, [
+    ...args,
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--unified=3',
+    '-M',
+    '--',
+    ...paths
+  ], { allowFailure: true, maxBuffer: 64 * 1024 * 1024 });
+  if (result.failed) throw new Error(cleanError(result, 'Could not read the commit diff'));
+  const diff = result.stdout || '';
+  return {
+    diff,
+    binary: /^Binary files/m.test(diff),
+    empty: !diff.trim()
+  };
+}
+
+/**
+ * The blob a path had at a commit. Files deleted by the commit fall back to the
+ * parent revision so the preview still has content to show.
+ */
+export async function getCommitFile(
+  repoPath: string,
+  commitSha: string,
+  relativePath: string
+): Promise<{ bytes: Buffer; fromParent: boolean }> {
+  const sha = assertCommitSha(commitSha);
+  validateRelativePath(repoPath, relativePath);
+  const options = { encoding: 'buffer' as const, maxBuffer: 80 * 1024 * 1024, allowFailure: true };
+  const direct = await runGit(repoPath, ['show', `${sha}:${relativePath}`], options);
+  if (!direct.failed) return { bytes: direct.stdout, fromParent: false };
+  const { parent } = await commitParent(repoPath, sha);
+  if (parent) {
+    const previous = await runGit(repoPath, ['show', `${parent}:${relativePath}`], options);
+    if (!previous.failed) return { bytes: previous.stdout, fromParent: true };
+  }
+  throw new Error('This file is not available in the selected commit');
+}
+
 export async function readGlobalGitConfig(): Promise<GitGlobalConfig> {
   const result = await runGit(process.cwd(), ['config', '--global', '--null', '--list'], { allowFailure: true });
   const values: Record<string, string> = {};

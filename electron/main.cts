@@ -21,6 +21,7 @@ import type {
   GitLfsReport,
   GitRemoteInfo,
   GitStashInfo,
+  GitStatusFile,
   GitSubmoduleInfo,
   GitTagCheckoutResult,
   GitTagInfo,
@@ -616,6 +617,28 @@ function registerIpc(): void {
   ipcMain.handle('preview:file', wrapHandler(async (repoPath: unknown, filePath: unknown): Promise<PreviewData> => {
     const known = assertKnownRepo(repoPath);
     return previewService.previewFile(known, String(filePath));
+  }));
+  ipcMain.handle('repo:commit-files', wrapHandler(async (repoPath: unknown, commitSha: unknown): Promise<GitStatusFile[]> => {
+    const known = assertKnownRepo(repoPath);
+    return git.getCommitFiles(known, String(commitSha));
+  }));
+  ipcMain.handle('git:commit-diff', wrapHandler(async (
+    repoPath: unknown,
+    commitSha: unknown,
+    filePath: unknown,
+    origPath: unknown
+  ): Promise<FileDiff> => {
+    const known = assertKnownRepo(repoPath);
+    const previous = typeof origPath === 'string' && origPath ? origPath : null;
+    return git.getCommitFileDiff(known, String(commitSha), String(filePath), previous);
+  }));
+  ipcMain.handle('preview:commit-file', wrapHandler(async (
+    repoPath: unknown,
+    commitSha: unknown,
+    filePath: unknown
+  ): Promise<PreviewData> => {
+    const known = assertKnownRepo(repoPath);
+    return previewService.previewCommitFile(known, String(commitSha), String(filePath));
   }));
   ipcMain.handle('app:open-repo-folder', wrapHandler(async (repoPath: unknown): Promise<true> => {
     const known = assertKnownRepo(repoPath);

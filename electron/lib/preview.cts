@@ -473,4 +473,46 @@ export class PreviewService {
       previewBytes: bytes.length
     };
   }
+
+  /**
+   * Previews the blob a path had at a commit. Unlike previewFile, the working
+   * copy is never consulted: a file deleted later in history still previews the
+   * revision the selected commit recorded.
+   */
+  async previewCommitFile(repoPath: string, commitSha: string, relativePath: string): Promise<PreviewData> {
+    const absolute = git.validateRelativePath(repoPath, relativePath);
+    const blob = await git.getCommitFile(repoPath, commitSha, relativePath);
+    const bytes = blob.bytes;
+    const ext = extensionOf(relativePath);
+    const mimeType = IMAGE_EXTENSIONS.get(ext);
+    const isOffice = OFFICE_TYPES.has(ext);
+    const common: PreviewCommon = {
+      path: relativePath,
+      name: path.basename(relativePath),
+      extension: ext,
+      size: bytes.length,
+      mtimeMs: null,
+      deleted: blob.fromParent
+    };
+
+    if (mimeType) return { ...common, kind: 'image', mimeType, bytes };
+    if (ext === 'pdf') return { ...common, kind: 'pdf', mimeType: 'application/pdf', bytes };
+    if (isOffice) {
+      const result = await this.convertOffice(absolute, ext, bytes);
+      return {
+        ...common,
+        kind: 'pdf',
+        mimeType: 'application/pdf',
+        bytes: result.bytes,
+        convertedFrom: ext,
+        officeType: OFFICE_TYPES.get(ext),
+        engine: 'LibreOffice',
+        cached: result.cached
+      };
+    }
+    if (isTextCandidate(relativePath) || (bytes.length && !git.isProbablyBinaryBuffer(bytes))) {
+      return this.textPreview(common, bytes, relativePath, bytes.length);
+    }
+    return { ...common, kind: 'binary' };
+  }
 }

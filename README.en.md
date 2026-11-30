@@ -75,7 +75,7 @@ Quick links:
 - **LFS tab** with a two-column audit: LFS-tracked files on the left and non-LFS files over 5 MB on the right, with sizes, OIDs, pointer/tracking badges, filtering, and open/reveal/copy actions.
 - **Submodules tab** listing each submodule with URL, expected/checked-out commits, branch, initialization/modified/dirty status, filtering, and update/open/reveal/copy actions.
 - **Statistics tab** with commit, contributor, file, language, activity, repository, and working-tree metrics plus a **Download** action that writes a self-contained HTML report.
-- **AI Chat tab** backed by the Pi agent, with a three-column workspace: an all-refs commit history graph on the left that loads the newest 80 commits first and pages older commits in as you scroll, a changed-file tree above the chat in the middle, and a preview pane on the right that opens when a changed file is selected. The preview has a hide button, so the tree and chat can use the full width. Right-clicking a commit offers New Branch, New Tag, Cherry Pick, Revert, Reset (Soft/Mixed/Hard), Squash into parent, and Copy SHA actions. Streaming responses, tool activity (including Git and shell commands), stop/new-chat controls, ↑/↓ recall of sent messages when the caret is at the end of the composer, and per-repository conversations are included.
+- **AI Chat tab** backed by the Pi agent, with a three-column workspace: an all-refs commit history graph on the left that loads the newest 80 commits first and pages older commits in as you scroll, a changed-file tree above the chat in the middle, and a preview pane on the right that opens when a changed file is selected. The preview has a hide button, so the tree and chat can use the full width. Click a commit to switch the middle column to the files it changed and preview their committed contents. Right-clicking a commit offers New Branch, New Tag, Cherry Pick, Revert, Reset (Soft/Mixed/Hard), Squash into parent, and Copy SHA actions. Streaming responses, tool activity (including Git and shell commands), stop/new-chat controls, ↑/↓ recall of sent messages when the caret is at the end of the composer, and per-repository conversations are included.
 - **Git settings** for identity, default branch, editor, pull strategy, GPG signing, pruning, and app-level auto-fetch behavior.
 - **Prompts** configuration for the Pi agent: a system prompt appended to GitGlance's built-in assistant instructions, plus up to eight custom user prompts, each with a short chip title and the full text sent on click, shown above the chat composer.
 - **About dialog** from the info button beside the sidebar wordmark, with the release tag (the same `YYMMDD.shortSHA` stamp used in installer filenames), MIT license, runtime stack, Pi assistant note, and repository/release links.
@@ -206,7 +206,9 @@ The Chat tab keeps one Pi RPC process per repository. Each prompt includes:
 
 The Chat left column shows the commit graph across local, remote-tracking, and
 tagged refs. Right-click a commit to create a branch or tag, cherry-pick,
-revert, reset, squash it into its parent, or copy its SHA.
+revert, reset, squash it into its parent, or copy its SHA. Click a commit to
+browse the files it changed in the middle column and preview their committed
+contents on the right.
 
 Pi is launched with the `read`, `grep`, `find`, `ls`, and `bash` tools. It can run Git and other shell commands when you ask it to, including creating commits; the system prompt tells it to explain the impact and ask before destructive operations. Shell commands run with the same OS privileges as GitGlance, so review what the agent proposes and treat repository content as untrusted input. Chat state is kept in the renderer per repository, and **New chat** resets the underlying Pi session. **Stop** aborts the current response.
 

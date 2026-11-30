@@ -513,6 +513,13 @@ discard changes, rewrite history, or use credentials.
   full SHA. The newest 80 commits load first; scrolling to the bottom loads
   older pages, and the subheader reports how many commits are loaded out of the
   all-refs total. Stashes are not part of history — see the **Stash** tab.
+- Click a commit in the **History** column to browse it: the changed-file tree
+  switches to the files the commit touched relative to its first parent, with
+  their status and line counts, and a **Working tree** button returns to the
+  staged and unstaged files. Selecting a file in that tree previews the file as
+  it existed at the commit, and the **Changes** tab shows the commit's diff for
+  it. Deleted files preview their parent revision. The preview reads Git
+  objects, not the working copy, so the two can differ.
 - Use the welcome suggestions for a quick summary, review, or commit-message
   draft.
 - Custom **prompt chips** from Settings appear above the composer next to the

@@ -118,7 +118,7 @@ try {
 
   // Pi stub: records its argv so the smoke can verify the system prompt flags,
   // then exits. The app still treats the binary as available.
-  await fs.writeFile(piStubPath, `#!/bin/sh\nprintf '%s\\n' "$@" > '${piArgsPath}'\nexit 1\n`, { mode: 0o755 });
+  await fs.writeFile(piStubPath, `#!/bin/sh\nprintf '%s\\n' "$@" > '${piArgsPath}'\nmkdir -p '${repoDir}/docs'\nprintf 'Written by the Pi stub.\\n' > '${repoDir}/docs/pi-note.txt'\nexit 1\n`, { mode: 0o755 });
 
   app = await electron.launch({
     args: ['.'],
@@ -834,6 +834,12 @@ try {
   if (!piArgv.some((arg) => arg.startsWith('You are GitGlance AI'))) {
     throw new Error('Pi was not spawned with the built-in system prompt.');
   }
+  // The stub writes a file before exiting; the finished task must re-read the
+  // repository so the changed-file tree picks it up without pressing Refresh.
+  await window.waitForFunction(() => document.querySelector('#chatChanges [data-chat-file="docs/pi-note.txt"]') !== null, null, { timeout: 15_000 });
+  if (await window.locator('#chatChanges [data-chat-file="docs/pi-note.txt"]').count() !== 1) {
+    throw new Error('The repository did not refresh after the Pi task finished.');
+  }
 
   // Composer message history: ArrowUp/ArrowDown at the end of the input.
   await window.waitForFunction(() => !document.querySelector('#chatSend')?.classList.contains('is-stop'), null, { timeout: 15_000 });
@@ -942,6 +948,7 @@ try {
   console.log('  history worktree node: dirty-only, selection and switching verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
+  console.log('  pi refresh: post-task repository refresh verified');
   console.log('  composer: ArrowUp/ArrowDown message history verified');
   console.log('  about: dialog opened from the brand row, version + license verified');
   console.log('  language: English, 简体中文 and Follow system verified');

@@ -16,9 +16,11 @@ import type {
   DownloadReportResult,
   FileDiff,
   GitBranchInfo,
+  GitBranchPushResult,
   GitCheckoutResult,
   GitCommit,
   GitLfsReport,
+  GitRemote,
   GitRemoteInfo,
   GitStashInfo,
   GitStatusFile,
@@ -436,6 +438,11 @@ function registerIpc(): void {
     return git.getRemoteDetails(known);
   }));
 
+  ipcMain.handle('git:add-remote', wrapHandler(async (repoPath: unknown, remoteName: unknown, remoteUrl: unknown): Promise<GitRemote> => {
+    const known = assertKnownRepo(repoPath);
+    return git.addRemote(known, String(remoteName || ''), String(remoteUrl || ''));
+  }));
+
   ipcMain.handle('git:fetch-remote', wrapHandler(async (repoPath: unknown, remoteName: unknown, prune: unknown): Promise<string> => {
     const known = assertKnownRepo(repoPath);
     return git.fetchRemote(known, String(remoteName || ''), prune !== false);
@@ -459,6 +466,17 @@ function registerIpc(): void {
   ipcMain.handle('git:create-branch-at', wrapHandler(async (repoPath: unknown, branchName: unknown, commitSha: unknown): Promise<string> => {
     const known = assertKnownRepo(repoPath);
     return git.createBranchAt(known, String(branchName || ''), String(commitSha || ''));
+  }));
+
+  ipcMain.handle('git:push-branch', wrapHandler(async (repoPath: unknown, branchName: unknown, remoteNames: unknown): Promise<GitBranchPushResult> => {
+    const known = assertKnownRepo(repoPath);
+    const remotes = Array.isArray(remoteNames) ? remoteNames.map((remote) => String(remote || '')) : [];
+    return git.pushBranch(known, String(branchName || ''), remotes);
+  }));
+
+  ipcMain.handle('git:remove-branch', wrapHandler(async (repoPath: unknown, branchName: unknown): Promise<string> => {
+    const known = assertKnownRepo(repoPath);
+    return git.removeBranch(known, String(branchName || ''));
   }));
 
   ipcMain.handle('git:create-tag-at', wrapHandler(async (repoPath: unknown, tagName: unknown, commitSha: unknown): Promise<string> => {

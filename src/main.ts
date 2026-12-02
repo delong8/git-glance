@@ -321,6 +321,7 @@ const state: AppState = {
   branchesError: null,
   branchesQuery: '',
   switchingBranch: null,
+  branchAction: null,
   tags: [],
   tagsLoading: false,
   tagsError: null,
@@ -947,6 +948,9 @@ async function loadRepo(repoPath: string | null | undefined, { initial = false }
     resetHistorySearch();
     state.tagAction = null;
     closeTagRemoteDialog();
+    state.branchAction = null;
+    closeBranchRemoteDialog();
+    closeRemoteAddDialog(true);
     state.repoError = null;
     document.body.classList.remove('no-repo');
     mergeSummaryFromSnapshot(snapshot);
@@ -1061,6 +1065,9 @@ function showOnboarding(error: unknown = null): void {
   state.branchesLoading = false;
   state.branchesError = null;
   state.switchingBranch = null;
+  state.branchAction = null;
+  closeBranchRemoteDialog();
+  closeRemoteAddDialog(true);
   state.tags = [];
   state.tagsLoading = false;
   state.tagsError = null;
@@ -2025,8 +2032,8 @@ function renderRemotes(): void {
     list.innerHTML = `<div class="empty-list remotes-empty">
       <span class="e-icon">${icon('globe')}</span>
       <h4>No remotes configured</h4>
-      <p>This repository has no remotes. Add one with git remote add, then refresh.</p>
-      <button class="btn ghost sm" data-action="refresh-remotes">${icon('refresh')}Refresh</button>
+      <p>This repository has no remotes yet. Add one to fetch, pull, and push.</p>
+      <button class="btn ghost sm" data-action="new-remote">${icon('plus')}Add remote</button>
     </div>`;
     return;
   }
@@ -2081,6 +2088,81 @@ function openRemoteUrl(url: string): void {
   void api.openExternal(url).catch((error: unknown) => toast(errorText(error), 'warn'));
 }
 
+let remoteAddBusy = false;
+let remoteAddLastFocus: Element | null = null;
+
+function syncRemoteAddConfirm(): void {
+  const name = $<HTMLInputElement>('#remoteAddName')?.value.trim() || '';
+  const url = $<HTMLInputElement>('#remoteAddUrl')?.value.trim() || '';
+  const confirm = $<HTMLButtonElement>('#remoteAddConfirm');
+  if (!confirm) return;
+  confirm.disabled = remoteAddBusy || !name || !url;
+  confirm.textContent = remoteAddBusy ? 'Adding…' : 'Add remote';
+}
+
+function openRemoteAddDialog(): void {
+  if (!state.repo) return;
+  remoteAddLastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  remoteAddBusy = false;
+  const nameInput = $<HTMLInputElement>('#remoteAddName');
+  const urlInput = $<HTMLInputElement>('#remoteAddUrl');
+  if (nameInput) nameInput.value = state.remotes.length ? '' : 'origin';
+  if (urlInput) urlInput.value = '';
+  syncRemoteAddConfirm();
+  const backdrop = $<HTMLElement>('#remoteAddBackdrop');
+  backdrop?.classList.add('is-open');
+  backdrop?.setAttribute('aria-hidden', 'false');
+  setTimeout(() => {
+    const target = nameInput && !nameInput.value ? nameInput : urlInput;
+    target?.focus({ preventScroll: true });
+  }, 80);
+}
+
+function closeRemoteAddDialog(force = false): void {
+  if (remoteAddBusy && !force) return;
+  if (force) remoteAddBusy = false;
+  const backdrop = $<HTMLElement>('#remoteAddBackdrop');
+  backdrop?.classList.remove('is-open');
+  backdrop?.setAttribute('aria-hidden', 'true');
+  if (remoteAddLastFocus instanceof HTMLElement) remoteAddLastFocus.focus({ preventScroll: true });
+  remoteAddLastFocus = null;
+}
+
+async function addRemoteFromDialog(): Promise<void> {
+  if (!state.repo || remoteAddBusy) return;
+  const nameInput = $<HTMLInputElement>('#remoteAddName');
+  const urlInput = $<HTMLInputElement>('#remoteAddUrl');
+  const name = nameInput?.value.trim() || '';
+  const url = urlInput?.value.trim() || '';
+  if (!name) {
+    nameInput?.focus({ preventScroll: true });
+    toast('Enter a remote name', 'warn');
+    return;
+  }
+  if (!url) {
+    urlInput?.focus({ preventScroll: true });
+    toast('Enter a remote URL', 'warn');
+    return;
+  }
+  const repoPath = state.repo.path;
+  remoteAddBusy = true;
+  syncRemoteAddConfirm();
+  try {
+    const remote = await api.addRemote(repoPath, name, url);
+    if (state.repo?.path === repoPath) {
+      await loadRemotes(repoPath);
+      await refreshSummaries();
+      closeRemoteAddDialog(true);
+      toast(`Added remote ${remote.name}`, 'success');
+    }
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  } finally {
+    remoteAddBusy = false;
+    syncRemoteAddConfirm();
+  }
+}
+
 /* ============================================================
    Branches
    ============================================================ */
@@ -2124,6 +2206,30 @@ function branchRowHTML(branch: GitBranchInfo): string {
     : '';
   const shortHead = branch.head ? branch.head.slice(0, 7) : '—';
   const switching = state.switchingBranch === branch.name;
+  const hasRemote = state.remotes.length > 0;
+  const remotesError = !!state.remotesError;
+  const remotesReady = !state.remotesLoading && !remotesError;
+  const busy = state.branchAction;
+  const pushBusy = busy?.kind === 'push' && busy.branchName === branch.name;
+  const removeBusy = busy?.kind === 'remove' && busy.branchName === branch.name;
+  const remoteName = branch.remote ? branchRemoteName(branch.name) : null;
+  const pushTitle = remotesError
+    ? 'Remotes unavailable'
+    : state.remotesLoading
+      ? 'Remotes are loading…'
+      : branch.remote
+        ? (remoteName ? `Already pushed to ${remoteName}` : 'Remote-tracking branch')
+        : hasRemote
+          ? 'Push branch'
+          : 'No remotes configured';
+  const removeTitle = branch.remote
+    ? "Remote-tracking branches can't be removed"
+    : branch.current
+      ? 'Cannot remove the checked-out branch'
+      : 'Remove branch';
+  const rowBusy = !!busy || !!state.busyAction || state.branchesLoading;
+  const pushDisabled = branch.remote || !remotesReady || !hasRemote || rowBusy;
+  const removeDisabled = branch.remote || branch.current || rowBusy;
   return `<div class="branch-row${branch.current ? ' is-current' : ''}${branch.remote ? ' is-remote' : ''}">
     <span class="branch-mark">${icon(branch.current ? 'check' : branch.remote ? 'cloud' : 'branch')}</span>
     <div class="branch-main">
@@ -2143,10 +2249,17 @@ function branchRowHTML(branch: GitBranchInfo): string {
     </div>
     <button class="branch-head" data-copy-sha="${esc(branch.head)}" title="Copy commit SHA">${esc(shortHead)}</button>
     <div class="branch-actions">
-      <button class="branch-checkout" data-branch-checkout="${esc(branch.name)}" title="Checkout branch"${branch.current || state.busyAction ? ' disabled' : ''}>${icon(switching ? 'refresh' : 'chevron-right', switching ? 'spin' : '')}${switching ? 'Checking out…' : 'Checkout'}</button>
+      <button class="branch-checkout" data-branch-checkout="${esc(branch.name)}" title="Checkout branch"${branch.current || state.busyAction || busy ? ' disabled' : ''}>${icon(switching ? 'refresh' : 'chevron-right', switching ? 'spin' : '')}${switching ? 'Checking out…' : 'Checkout'}</button>
+      <button class="branch-checkout" data-branch-push="${esc(branch.name)}" title="${esc(pushTitle)}"${pushDisabled ? ' disabled' : ''}>${icon(pushBusy ? 'refresh' : 'upload', pushBusy ? 'spin' : '')}${pushBusy ? 'Pushing…' : 'Push'}</button>
+      <button class="branch-checkout branch-remove" data-branch-remove="${esc(branch.name)}" title="${esc(removeTitle)}"${removeDisabled ? ' disabled' : ''}>${icon(removeBusy ? 'refresh' : 'trash', removeBusy ? 'spin' : '')}${removeBusy ? 'Removing…' : 'Remove'}</button>
       <button class="branch-action" data-branch-copy="${esc(branch.name)}" title="Copy branch name" aria-label="Copy branch name">${icon('copy')}</button>
     </div>
   </div>`;
+}
+
+function branchRemoteName(branchName: string): string | null {
+  const remotes = state.remotes.map((remote) => remote.name).sort((a, b) => b.length - a.length);
+  return remotes.find((name) => branchName.startsWith(`${name}/`)) || null;
 }
 
 function renderBranches(): void {
@@ -2246,6 +2359,173 @@ async function checkoutBranchAction(branchName: string): Promise<boolean> {
     renderSummary();
     renderBranches();
   }
+}
+
+interface BranchRemoteDialogState {
+  branchName: string;
+  selected: Set<string>;
+}
+
+let branchRemoteDialog: BranchRemoteDialogState | null = null;
+let branchRemoteLastFocus: Element | null = null;
+
+function pushBranchFromRow(branchName: string): void {
+  if (!state.repo || !branchName || state.branchAction) return;
+  const branch = state.branches.find((entry) => !entry.remote && entry.name === branchName);
+  if (!branch) return;
+  if (state.remotesLoading) {
+    toast('Remotes are still loading', 'info');
+    return;
+  }
+  if (state.remotesError) {
+    toast('Remotes unavailable', 'warn');
+    return;
+  }
+  const remotes = state.remotes.map((remote) => remote.name);
+  if (!remotes.length) {
+    toast('No remotes configured', 'warn');
+    return;
+  }
+  if (remotes.length === 1) {
+    void pushBranchToRemotes(branchName, remotes);
+    return;
+  }
+  openBranchRemoteDialog(branchName);
+}
+
+async function pushBranchToRemotes(branchName: string, remoteNames: string[]): Promise<void> {
+  const repoPath = state.repo?.path;
+  if (!repoPath || !branchName || state.branchAction || !remoteNames.length) return;
+  state.branchAction = { kind: 'push', branchName };
+  renderBranches();
+  try {
+    const result = await api.pushBranch(repoPath, branchName, remoteNames);
+    if (state.repo?.path === repoPath) {
+      await refreshRepo({ silent: true });
+      await refreshSummaries();
+    }
+    if (state.repo?.path !== repoPath) return;
+    const failed = result.remotes.filter((entry) => !entry.ok);
+    const pushed = result.remotes.filter((entry) => entry.ok);
+    const created = result.remotes
+      .filter((entry) => entry.ok && entry.created)
+      .map((entry) => `${entry.remote}/${branchName}`);
+    if (failed.length) {
+      const remoteList = pushed.map((entry) => entry.remote).join(', ');
+      const failedList = failed.map((entry) => entry.remote).join(', ');
+      toast(remoteList
+        ? `Pushed ${branchName} to ${remoteList}, but failed on ${failedList}`
+        : `Could not push ${branchName} to ${failedList}`, 'warn');
+    } else {
+      const remoteList = pushed.map((entry) => entry.remote).join(', ');
+      toast(created.length
+        ? `Pushed ${branchName} to ${remoteList} · created ${created.join(', ')}`
+        : `Pushed ${branchName} to ${remoteList}`, 'success');
+    }
+  } catch (error) {
+    toast(errorText(error), 'warn');
+    if (state.repo?.path === repoPath) await refreshRepo({ silent: true });
+  } finally {
+    if (state.repo?.path === repoPath) {
+      state.branchAction = null;
+      renderBranches();
+    }
+  }
+}
+
+function removeBranchFromRow(branchName: string): void {
+  if (!state.repo || !branchName || state.branchAction) return;
+  const branch = state.branches.find((entry) => !entry.remote && entry.name === branchName);
+  if (!branch) return;
+  if (branch.current) {
+    toast('Cannot remove the checked-out branch', 'warn');
+    return;
+  }
+  const message = isChinese()
+    ? `删除分支“${branchName}”？提交仍会保留在仓库中。`
+    : `Remove branch “${branchName}”? The commits stay in the repository.`;
+  if (!window.confirm(message)) return;
+  void removeBranchAction(branchName);
+}
+
+async function removeBranchAction(branchName: string): Promise<void> {
+  const repoPath = state.repo?.path;
+  if (!repoPath || !branchName || state.branchAction) return;
+  state.branchAction = { kind: 'remove', branchName };
+  renderBranches();
+  try {
+    await api.removeBranch(repoPath, branchName);
+    if (state.repo?.path === repoPath) {
+      await refreshRepo({ silent: true });
+      await refreshSummaries();
+      toast(`Removed branch ${branchName}`, 'info');
+    }
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  } finally {
+    if (state.repo?.path === repoPath) {
+      state.branchAction = null;
+      renderBranches();
+    }
+  }
+}
+
+function openBranchRemoteDialog(branchName: string): void {
+  if (!state.remotes.length) return;
+  branchRemoteLastFocus = document.activeElement;
+  branchRemoteDialog = { branchName, selected: new Set(state.remotes.map((remote) => remote.name)) };
+  renderBranchRemoteOptions();
+  const backdrop = $('#branchRemoteBackdrop');
+  if (backdrop) {
+    backdrop.classList.add('is-open');
+    backdrop.setAttribute('aria-hidden', 'false');
+  }
+  window.setTimeout(() => {
+    $('#branchRemoteList input')?.focus();
+  }, 70);
+}
+
+function renderBranchRemoteOptions(): void {
+  const list = $('#branchRemoteList');
+  if (!list || !branchRemoteDialog) return;
+  list.innerHTML = state.remotes.map((remote) => `<label class="branch-remote-option">
+      <input type="checkbox" data-branch-remote="${esc(remote.name)}"${branchRemoteDialog?.selected.has(remote.name) ? ' checked' : ''}>
+      <span class="branch-remote-text">
+        <span class="branch-remote-name">${esc(remote.name)}</span>
+        <span class="branch-remote-url">${esc(remote.pushUrl || remote.fetchUrl)}</span>
+      </span>
+    </label>`).join('');
+  updateBranchRemoteConfirm();
+}
+
+function updateBranchRemoteConfirm(): void {
+  const confirm = $<HTMLButtonElement>('#branchRemoteConfirm');
+  if (!confirm || !branchRemoteDialog) return;
+  confirm.disabled = branchRemoteDialog.selected.size === 0;
+}
+
+function closeBranchRemoteDialog(): void {
+  branchRemoteDialog = null;
+  const backdrop = $('#branchRemoteBackdrop');
+  if (backdrop) {
+    backdrop.classList.remove('is-open');
+    backdrop.setAttribute('aria-hidden', 'true');
+  }
+  const list = $('#branchRemoteList');
+  if (list) list.innerHTML = '';
+  if (branchRemoteLastFocus && 'focus' in branchRemoteLastFocus) {
+    (branchRemoteLastFocus as HTMLElement).focus();
+  }
+  branchRemoteLastFocus = null;
+}
+
+function confirmBranchRemoteDialog(): void {
+  const dialog = branchRemoteDialog;
+  if (!dialog) return;
+  const selected = [...dialog.selected];
+  const branchName = dialog.branchName;
+  closeBranchRemoteDialog();
+  void pushBranchToRemotes(branchName, selected);
 }
 
 function branchLocalName(branchName: string): string {
@@ -6255,6 +6535,18 @@ function bindStaticEvents(): void {
       void checkoutBranchAction(checkout.dataset.branchCheckout || '');
       return;
     }
+    const push = target?.closest<HTMLElement>('[data-branch-push]');
+    if (push) {
+      event.preventDefault();
+      pushBranchFromRow(push.dataset.branchPush || '');
+      return;
+    }
+    const remove = target?.closest<HTMLElement>('[data-branch-remove]');
+    if (remove) {
+      event.preventDefault();
+      removeBranchFromRow(remove.dataset.branchRemove || '');
+      return;
+    }
     const copy = target?.closest<HTMLElement>('[data-branch-copy]');
     if (copy) {
       event.preventDefault();
@@ -6418,6 +6710,37 @@ function bindStaticEvents(): void {
     else tagRemoteDialog.selected.delete(remote);
     updateTagRemoteConfirm();
   });
+
+  $('#branchRemoteClose')?.addEventListener('click', closeBranchRemoteDialog);
+  $('#branchRemoteCancel')?.addEventListener('click', closeBranchRemoteDialog);
+  $('#branchRemoteConfirm')?.addEventListener('click', confirmBranchRemoteDialog);
+  $<HTMLElement>('#branchRemoteBackdrop')!?.addEventListener('click', (event) => {
+    if (event.target === $<HTMLElement>('#branchRemoteBackdrop')!) closeBranchRemoteDialog();
+  });
+  $('#branchRemoteList')?.addEventListener('change', (event) => {
+    const input = eventTarget(event)?.closest<HTMLInputElement>('[data-branch-remote]');
+    if (!input || !branchRemoteDialog) return;
+    const remote = input.dataset.branchRemote || '';
+    if (input.checked) branchRemoteDialog.selected.add(remote);
+    else branchRemoteDialog.selected.delete(remote);
+    updateBranchRemoteConfirm();
+  });
+
+  $('#remoteAddClose')?.addEventListener('click', () => closeRemoteAddDialog());
+  $('#remoteAddCancel')?.addEventListener('click', () => closeRemoteAddDialog());
+  $('#remoteAddConfirm')?.addEventListener('click', () => { void addRemoteFromDialog(); });
+  $<HTMLElement>('#remoteAddBackdrop')!?.addEventListener('click', (event) => {
+    if (event.target === $<HTMLElement>('#remoteAddBackdrop')!) closeRemoteAddDialog();
+  });
+  $('#remoteAddName')?.addEventListener('input', syncRemoteAddConfirm);
+  $('#remoteAddUrl')?.addEventListener('input', syncRemoteAddConfirm);
+  for (const input of [$<HTMLInputElement>('#remoteAddName'), $<HTMLInputElement>('#remoteAddUrl')]) {
+    input?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      void addRemoteFromDialog();
+    });
+  }
   $('#branchFilter')?.addEventListener('input', () => {
     state.branchModalQuery = $<HTMLInputElement>('#branchFilter')?.value || '';
     renderBranchModal();
@@ -6522,6 +6845,8 @@ function bindStaticEvents(): void {
       if ($<HTMLInputElement>('#tabSearch')) $<HTMLInputElement>('#tabSearch')!.value = '';
       syncSearchUI($('#tabSearchWrap'), $<HTMLInputElement>('#tabSearch'));
       renderWorktrees();
+    } else if (action === 'new-remote') {
+      openRemoteAddDialog();
     } else if (action === 'refresh-remotes') {
       if (state.repo) void loadRemotes(state.repo.path);
     } else if (action === 'clear-remotes') {
@@ -6575,7 +6900,9 @@ function bindStaticEvents(): void {
     const modalOpen = $<HTMLElement>('#settingsBackdrop')!?.classList.contains('is-open');
     const aboutOpen = $<HTMLElement>('#aboutBackdrop')!?.classList.contains('is-open');
     const branchOpen = $<HTMLElement>('#branchBackdrop')!?.classList.contains('is-open');
+    const branchRemoteOpen = $<HTMLElement>('#branchRemoteBackdrop')!?.classList.contains('is-open');
     const tagRemoteOpen = $<HTMLElement>('#tagRemoteBackdrop')!?.classList.contains('is-open');
+    const remoteAddOpen = $<HTMLElement>('#remoteAddBackdrop')!?.classList.contains('is-open');
     const actionOpen = $<HTMLElement>('#commitActionBackdrop')!?.classList.contains('is-open');
     const menu = $<HTMLElement>('#commitMenu');
     const menuOpen = !!menu && !menu.hidden;
@@ -6595,9 +6922,19 @@ function bindStaticEvents(): void {
         closeBranchModal();
         return;
       }
+      if (branchRemoteOpen) {
+        event.preventDefault();
+        closeBranchRemoteDialog();
+        return;
+      }
       if (tagRemoteOpen) {
         event.preventDefault();
         closeTagRemoteDialog();
+        return;
+      }
+      if (remoteAddOpen) {
+        event.preventDefault();
+        closeRemoteAddDialog();
         return;
       }
       if (aboutOpen) {
@@ -6618,9 +6955,15 @@ function bindStaticEvents(): void {
       } else if (branchOpen) {
         event.preventDefault();
         void createBranchFromModal();
+      } else if (branchRemoteOpen) {
+        event.preventDefault();
+        confirmBranchRemoteDialog();
       } else if (tagRemoteOpen) {
         event.preventDefault();
         confirmTagRemoteDialog();
+      } else if (remoteAddOpen) {
+        event.preventDefault();
+        void addRemoteFromDialog();
       } else if (modalOpen) {
         event.preventDefault();
         saveSettings();

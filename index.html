@@ -1881,7 +1881,7 @@ kbd {
 .branches-list { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .branch-row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 62px 118px;
+  grid-template-columns: 32px minmax(0, 1fr) 62px auto;
   gap: 10px;
   align-items: center;
   min-height: 64px;
@@ -2000,6 +2000,8 @@ kbd {
 .branch-checkout .ico { width: 11px; height: 11px; }
 .branch-checkout:hover:not(:disabled) { background: var(--fill-strong); color: var(--text); }
 .branch-checkout:disabled { opacity: 0.5; cursor: default; }
+.branch-checkout.branch-remove { color: var(--red-text-soft); }
+.branch-checkout.branch-remove:hover:not(:disabled) { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.24); color: var(--red-text-soft); }
 .branch-action {
   width: 25px;
   height: 25px;
@@ -2164,9 +2166,9 @@ kbd {
 .tag-action:hover { background: var(--fill-strong); color: var(--text); }
 .tag-checkout.tag-remove { color: var(--red-text-soft); }
 .tag-checkout.tag-remove:hover:not(:disabled) { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.24); color: var(--red-text-soft); }
-.modal.tag-remote-modal { width: min(440px, calc(100vw - 40px)); }
-.tag-remote-list { display: flex; flex-direction: column; gap: 8px; }
-.tag-remote-option {
+.modal.tag-remote-modal, .modal.branch-remote-modal { width: min(440px, calc(100vw - 40px)); }
+.tag-remote-list, .branch-remote-list { display: flex; flex-direction: column; gap: 8px; }
+.tag-remote-option, .branch-remote-option {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2177,11 +2179,11 @@ kbd {
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
-.tag-remote-option:hover { background: var(--fill); border-color: var(--border-strong); }
-.tag-remote-option input { width: 14px; height: 14px; flex: none; accent-color: var(--accent); }
-.tag-remote-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tag-remote-name { font-size: 11px; font-weight: 600; color: var(--text); }
-.tag-remote-url { font-family: var(--mono); font-size: 9px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-remote-option:hover, .branch-remote-option:hover { background: var(--fill); border-color: var(--border-strong); }
+.tag-remote-option input, .branch-remote-option input { width: 14px; height: 14px; flex: none; accent-color: var(--accent); }
+.tag-remote-text, .branch-remote-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tag-remote-name, .branch-remote-name { font-size: 11px; font-weight: 600; color: var(--text); }
+.tag-remote-url, .branch-remote-url { font-family: var(--mono); font-size: 9px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags-loading {
   display: flex;
   align-items: center;
@@ -3607,6 +3609,8 @@ select.input option { background: var(--bg-option); color: var(--text); }
 
 .commit-action-modal { width: min(470px, calc(100vw - 40px)); }
 .commit-action-modal .modal-body { gap: 10px; }
+.remote-add-modal { width: min(470px, calc(100vw - 40px)); }
+.remote-add-modal .modal-body { gap: 13px; }
 .commit-action-hint { margin: 0; font-size: 9.5px; line-height: 1.5; color: var(--text-4); }
 .commit-action-hint strong { color: var(--text-2); font-weight: 550; }
 .reset-choices { display: flex; flex-direction: column; gap: 5px; }
@@ -4081,6 +4085,10 @@ select.input option { background: var(--bg-option); color: var(--text); }
               <span class="eyebrow">Remotes</span>
               <span class="remotes-sub" id="remotesSummary"></span>
             </div>
+            <button class="btn primary" data-action="new-remote" title="Add remote" aria-label="Add remote">
+              <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
+              <span>New</span>
+            </button>
             <button class="btn ghost" data-action="refresh-remotes">
               <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>
               <span>Refresh</span>
@@ -4279,6 +4287,67 @@ select.input option { background: var(--bg-option); color: var(--text); }
       <button class="btn ghost" id="tagRemoteCancel">Cancel</button>
       <div class="spacer"></div>
       <button class="btn primary" id="tagRemoteConfirm">Push tag</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================================================
+     Branch remote picker
+     ============================================================ -->
+<div class="backdrop" id="branchRemoteBackdrop" aria-hidden="true">
+  <div class="modal branch-remote-modal" role="dialog" aria-modal="true" aria-labelledby="branchRemoteTitle">
+    <header class="modal-head">
+      <div class="modal-icon" id="branchRemoteIcon"><svg class="ico"><use href="#i-upload"/></svg></div>
+      <div class="modal-title">
+        <h2 id="branchRemoteTitle">Push branch</h2>
+        <p id="branchRemoteSubtitle">Choose which remotes to push this branch to. All are selected by default.</p>
+      </div>
+      <button class="icon-btn modal-close" id="branchRemoteClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="branch-remote-list" id="branchRemoteList"></div>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn ghost" id="branchRemoteCancel">Cancel</button>
+      <div class="spacer"></div>
+      <button class="btn primary" id="branchRemoteConfirm">Push branch</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================================================
+     Add remote
+     ============================================================ -->
+<div class="backdrop" id="remoteAddBackdrop" aria-hidden="true">
+  <div class="modal remote-add-modal" role="dialog" aria-modal="true" aria-labelledby="remoteAddTitle">
+    <header class="modal-head">
+      <div class="modal-icon"><svg class="ico"><use href="#i-globe"/></svg></div>
+      <div class="modal-title">
+        <h2 id="remoteAddTitle">Add remote</h2>
+        <p>Connect this repository to another copy on a server or on disk.</p>
+      </div>
+      <button class="icon-btn modal-close" id="remoteAddClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input class="input mono-input" id="remoteAddName" type="text" placeholder="origin" autocomplete="off" spellcheck="false" aria-label="Remote name">
+        <span class="field-hint">The short name used by fetch, pull and push — for example origin or upstream.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">URL</span>
+        <input class="input mono-input" id="remoteAddUrl" type="text" placeholder="git@github.com:owner/repo.git" autocomplete="off" spellcheck="false" aria-label="Remote URL">
+        <span class="field-hint">HTTPS, SSH or a local path. Used for both fetch and push.</span>
+      </label>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" id="remoteAddCancel">Cancel</button>
+      <button class="btn primary" id="remoteAddConfirm">Add remote</button>
     </footer>
   </div>
 </div>

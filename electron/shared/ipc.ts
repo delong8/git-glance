@@ -5,9 +5,11 @@ import type {
   DownloadReportResult,
   FileDiff,
   GitBranchInfo,
+  GitBranchPushResult,
   GitCheckoutResult,
   GitCommit,
   GitLfsReport,
+  GitRemote,
   GitRemoteInfo,
   GitStashInfo,
   GitStatusFile,
@@ -86,11 +88,14 @@ export interface GitGlanceApi {
   openWorktree: (repoPath: string, worktreePath: string) => Promise<OpenWorktreeResult>;
   revealWorktree: (repoPath: string, worktreePath: string) => Promise<true>;
   getRemotes: (repoPath: string) => Promise<GitRemoteInfo[]>;
+  addRemote: (repoPath: string, remoteName: string, remoteUrl: string) => Promise<GitRemote>;
   fetchRemote: (repoPath: string, remoteName: string, prune?: boolean) => Promise<string>;
   getBranches: (repoPath: string) => Promise<GitBranchInfo[]>;
   checkoutBranch: (repoPath: string, branchName: string) => Promise<GitCheckoutResult>;
   createBranch: (repoPath: string, branchName: string, startPoint: string) => Promise<GitCheckoutResult>;
   createBranchAt: (repoPath: string, branchName: string, commitSha: string) => Promise<string>;
+  pushBranch: (repoPath: string, branchName: string, remoteNames: string[]) => Promise<GitBranchPushResult>;
+  removeBranch: (repoPath: string, branchName: string) => Promise<string>;
   createTagAt: (repoPath: string, tagName: string, commitSha: string) => Promise<string>;
   cherryPickCommit: (repoPath: string, commitSha: string) => Promise<string>;
   revertCommit: (repoPath: string, commitSha: string) => Promise<string>;

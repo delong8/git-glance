@@ -8,6 +8,8 @@ import type {
   DiffStat,
   FileDiff,
   GitBranchInfo,
+  GitBranchPushRemoteResult,
+  GitBranchPushResult,
   GitCheckoutResult,
   GitCommit,
   GitGlobalConfig,
@@ -277,6 +279,29 @@ export async function getRemoteDetails(repoPath: string): Promise<GitRemoteInfo[
     }
     return { ...remote, branches, defaultBranch };
   });
+}
+
+/** Add a remote used for both fetch and push. */
+export async function addRemote(repoPath: string, remoteName: string, remoteUrl: string): Promise<GitRemote> {
+  const name = remoteName.trim();
+  const url = remoteUrl.trim();
+  if (!name) throw new Error('Missing remote name');
+  if (!url) throw new Error('Missing remote URL');
+  if (name.startsWith('-') || /\s/.test(name)) throw new Error(`Invalid remote name: ${name}`);
+  const remotes = await getRemotes(repoPath);
+  if (remotes.some((remote) => remote.name === name)) {
+    throw new Error(`Remote already exists: ${name}`);
+  }
+  const result = await runGit(repoPath, ['remote', 'add', '--', name, url], {
+    timeout: 30_000,
+    allowFailure: true
+  });
+  if (result.failed) {
+    const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+    if (/not a valid remote name/i.test(output)) throw new Error(`Invalid remote name: ${name}`);
+    throw new Error(output || 'Git remote add failed');
+  }
+  return { name, url, fetchUrl: url, pushUrl: url };
 }
 
 export async function fetchRemote(repoPath: string, remoteName: string, prune = true): Promise<string> {
@@ -685,6 +710,67 @@ export async function pushTag(repoPath: string, tagName: string, remoteName: str
   const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
   if (result.failed) throw new Error(output || 'Git push failed');
   return output;
+}
+
+/** Validate a branch name and require a matching local branch. */
+async function assertLocalBranch(repoPath: string, branchName: string): Promise<string> {
+  const name = branchName.trim();
+  if (!name) throw new Error('Missing branch name');
+  const valid = await runGit(repoPath, ['check-ref-format', '--branch', name], { allowFailure: true });
+  if (valid.failed) throw new Error(`Invalid branch name: ${name}`);
+  const exists = await runGit(repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`], { allowFailure: true });
+  if (exists.failed) throw new Error(`Unknown branch: ${name}`);
+  return name;
+}
+
+/**
+ * Push a local branch to the selected remotes. A remote that does not have the
+ * branch gets it created with the same name; the first successful push also
+ * sets upstream tracking when the branch had none.
+ */
+export async function pushBranch(
+  repoPath: string,
+  branchName: string,
+  remoteNames: string[]
+): Promise<GitBranchPushResult> {
+  const name = await assertLocalBranch(repoPath, branchName);
+  const remotes = [...new Set(remoteNames.map((remote) => remote.trim()).filter(Boolean))];
+  if (!remotes.length) throw new Error('Choose at least one remote');
+  for (const remote of remotes) await assertConfiguredRemote(repoPath, remote);
+
+  const branches = await getBranches(repoPath);
+  const branch = branches.find((entry) => !entry.remote && entry.name === name);
+  const refspec = `refs/heads/${name}:refs/heads/${name}`;
+  const outcomes: GitBranchPushRemoteResult[] = [];
+  let upstreamSet = !!branch?.upstream;
+
+  for (const remote of remotes) {
+    const args = upstreamSet
+      ? ['push', '--porcelain', remote, refspec]
+      : ['push', '--porcelain', '-u', remote, refspec];
+    const result = await runGit(repoPath, args, { timeout: 180_000, allowFailure: true });
+    const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+    const created = (result.stdout || '')
+      .split('\n')
+      .some((line) => /^\*\t/.test(line) || /\[new branch\]/i.test(line));
+    outcomes.push(result.failed
+      ? { remote, ok: false, created: false, error: output || 'Git push failed' }
+      : { remote, ok: true, created });
+    if (!result.failed) upstreamSet = true;
+  }
+
+  return { remotes: outcomes };
+}
+
+/** Force-delete a local branch. The current branch and remote-tracking refs are rejected. */
+export async function removeBranch(repoPath: string, branchName: string): Promise<string> {
+  const name = await assertLocalBranch(repoPath, branchName);
+  const branches = await getBranches(repoPath);
+  const branch = branches.find((entry) => !entry.remote && entry.name === name);
+  if (!branch) throw new Error(`Unknown branch: ${name}`);
+  if (branch.current) throw new Error('Cannot remove the checked-out branch');
+  const result = await runGit(repoPath, ['branch', '-D', name], { timeout: 60_000 });
+  return `${result.stdout || ''}${result.stderr || ''}`.trim();
 }
 
 /**

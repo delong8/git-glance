@@ -45,6 +45,19 @@ export interface GitCheckoutResult {
   output: string;
 }
 
+/** Outcome of pushing a local branch to one configured remote. */
+export interface GitBranchPushRemoteResult {
+  remote: string;
+  ok: boolean;
+  /** True when the push created the branch on that remote. */
+  created: boolean;
+  error?: string;
+}
+
+export interface GitBranchPushResult {
+  remotes: GitBranchPushRemoteResult[];
+}
+
 /** A tag with the object it points to and, for annotated tags, its annotation. */
 export interface GitTagInfo {
   name: string;

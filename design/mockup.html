@@ -1268,6 +1268,7 @@ kbd {
 .status-A { color: var(--green); background: var(--green-soft); }
 .status-D { color: var(--red); background: var(--red-soft); }
 .status-R { color: var(--violet); background: rgba(183, 155, 255, 0.12); }
+.status-U { color: var(--red); background: var(--red-soft); }
 .file-diff { margin-left: auto; display: flex; gap: 6px; font-family: var(--mono); font-size: 9.5px; font-variant-numeric: tabular-nums; flex: none; }
 .diff-add { color: var(--diff-add-sign); }
 .diff-del { color: var(--diff-del-sign); }
@@ -1943,7 +1944,7 @@ kbd {
 .branches-list { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .branch-row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 62px 118px;
+  grid-template-columns: 32px minmax(0, 1fr) 62px auto;
   gap: 10px;
   align-items: center;
   min-height: 64px;
@@ -2062,6 +2063,8 @@ kbd {
 .branch-checkout .ico { width: 11px; height: 11px; }
 .branch-checkout:hover:not(:disabled) { background: var(--fill-strong); color: var(--text); }
 .branch-checkout:disabled { opacity: 0.5; cursor: default; }
+.branch-checkout.branch-remove { color: var(--red-text-soft); }
+.branch-checkout.branch-remove:hover:not(:disabled) { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.24); color: var(--red-text-soft); }
 .branch-action {
   width: 25px;
   height: 25px;
@@ -2226,9 +2229,9 @@ kbd {
 .tag-action:hover { background: var(--fill-strong); color: var(--text); }
 .tag-checkout.tag-remove { color: var(--red-text-soft); }
 .tag-checkout.tag-remove:hover:not(:disabled) { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.24); color: var(--red-text-soft); }
-.modal.tag-remote-modal { width: min(440px, calc(100vw - 40px)); }
-.tag-remote-list { display: flex; flex-direction: column; gap: 8px; }
-.tag-remote-option {
+.modal.tag-remote-modal, .modal.branch-remote-modal { width: min(440px, calc(100vw - 40px)); }
+.tag-remote-list, .branch-remote-list { display: flex; flex-direction: column; gap: 8px; }
+.tag-remote-option, .branch-remote-option {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2239,11 +2242,11 @@ kbd {
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
-.tag-remote-option:hover { background: var(--fill); border-color: var(--border-strong); }
-.tag-remote-option input { width: 14px; height: 14px; flex: none; accent-color: var(--accent); }
-.tag-remote-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tag-remote-name { font-size: 11px; font-weight: 600; color: var(--text); }
-.tag-remote-url { font-family: var(--mono); font-size: 9px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-remote-option:hover, .branch-remote-option:hover { background: var(--fill); border-color: var(--border-strong); }
+.tag-remote-option input, .branch-remote-option input { width: 14px; height: 14px; flex: none; accent-color: var(--accent); }
+.tag-remote-text, .branch-remote-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tag-remote-name, .branch-remote-name { font-size: 11px; font-weight: 600; color: var(--text); }
+.tag-remote-url, .branch-remote-url { font-family: var(--mono); font-size: 9px; color: var(--text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tags-loading {
   display: flex;
   align-items: center;
@@ -2958,7 +2961,6 @@ kbd {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--border);
   background:
     radial-gradient(520px 280px at 10% -4%, var(--chat-glow), transparent 66%),
     linear-gradient(180deg, var(--fill-soft), transparent 48%);
@@ -3250,11 +3252,52 @@ kbd {
   flex: 0 0 38%;
   min-width: 0;
   min-height: 170px;
-  max-height: 46%;
   display: flex;
   flex-direction: column;
-  border-bottom: 1px solid var(--border);
   background: var(--fill-soft);
+}
+/* Draggable divider between the changed file tree and the AI chat */
+.chat-resizer {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  height: 1px;
+  background: var(--border);
+  cursor: row-resize;
+  touch-action: none;
+  transition: background-color 0.15s ease;
+}
+.chat-resizer::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+.chat-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.chat-resizer:hover,
+.chat-resizer.is-dragging,
+.chat-resizer:focus-visible { background: var(--accent); }
+.chat-resizer:hover::after,
+.chat-resizer.is-dragging::after,
+.chat-resizer:focus-visible::after { opacity: 1; }
+.chat-resizer:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+body.is-resizing-chat,
+body.is-resizing-chat * {
+  cursor: row-resize !important;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .chat-side-head {
   flex: none;
@@ -3301,6 +3344,38 @@ kbd {
 .csh-meta .diff-add, .csh-meta .diff-del { flex: none; font-family: var(--mono); }
 .chat-stage-bar { height: 2px; margin-top: 8px; border-radius: 99px; overflow: hidden; background: var(--fill-strong); }
 .chat-stage-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), #b79bff); transition: width 0.2s ease; }
+.chat-merge-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 8px;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: 7px;
+  background: var(--red-soft);
+}
+.chat-merge-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-merge-title { display: inline-flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 600; color: var(--red-text-soft); }
+.chat-merge-title .ico { width: 11px; height: 11px; }
+.chat-merge-note { font-size: 8.5px; line-height: 1.4; color: var(--text-3); }
+.chat-merge-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+.chat-merge-open, .chat-merge-abort {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--fill);
+  color: var(--text-3);
+  font-size: 8.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chat-merge-open .ico { width: 10px; height: 10px; }
+.chat-merge-open:hover { color: var(--text-2); background: var(--fill-strong); border-color: var(--border-strong); }
+.chat-merge-abort { color: var(--red-text-soft); border-color: rgba(239, 68, 68, 0.25); background: rgba(239, 68, 68, 0.06); }
+.chat-merge-abort:hover { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); }
 .chat-changes {
   flex: 1;
   min-height: 0;
@@ -3651,6 +3726,8 @@ select.input option { background: var(--bg-option); color: var(--text); }
 
 .commit-action-modal { width: min(470px, calc(100vw - 40px)); }
 .commit-action-modal .modal-body { gap: 10px; }
+.remote-add-modal { width: min(470px, calc(100vw - 40px)); }
+.remote-add-modal .modal-body { gap: 13px; }
 .commit-action-hint { margin: 0; font-size: 9.5px; line-height: 1.5; color: var(--text-4); }
 .commit-action-hint strong { color: var(--text-2); font-weight: 550; }
 .reset-choices { display: flex; flex-direction: column; gap: 5px; }
@@ -4057,6 +4134,8 @@ select.input option { background: var(--bg-option); color: var(--text); }
               <div class="chat-changes" id="chatChanges"></div>
             </section>
 
+            <div class="chat-resizer" id="chatResizer" role="separator" aria-orientation="horizontal" aria-label="Resize changed file tree" aria-valuemin="0" aria-valuemax="100" title="Drag to resize" tabindex="0"></div>
+
             <section class="chat-column" aria-label="AI chat">
               <header class="chat-head">
                 <span class="ai-orb"><svg class="ico" aria-hidden="true"><use href="#i-sparkles"/></svg></span>
@@ -4132,6 +4211,10 @@ select.input option { background: var(--bg-option); color: var(--text); }
               <span class="eyebrow">Remotes</span>
               <span class="remotes-sub" id="remotesSummary"></span>
             </div>
+            <button class="btn primary" data-action="new-remote" title="Add remote" aria-label="Add remote">
+              <svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
+              <span>New</span>
+            </button>
             <button class="btn ghost" data-action="refresh-remotes">
               <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>
               <span>Refresh</span>
@@ -4330,6 +4413,67 @@ select.input option { background: var(--bg-option); color: var(--text); }
       <button class="btn ghost" id="tagRemoteCancel">Cancel</button>
       <div class="spacer"></div>
       <button class="btn primary" id="tagRemoteConfirm">Push tag</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================================================
+     Branch remote picker
+     ============================================================ -->
+<div class="backdrop" id="branchRemoteBackdrop" aria-hidden="true">
+  <div class="modal branch-remote-modal" role="dialog" aria-modal="true" aria-labelledby="branchRemoteTitle">
+    <header class="modal-head">
+      <div class="modal-icon" id="branchRemoteIcon"><svg class="ico"><use href="#i-upload"/></svg></div>
+      <div class="modal-title">
+        <h2 id="branchRemoteTitle">Push branch</h2>
+        <p id="branchRemoteSubtitle">Choose which remotes to push this branch to. All are selected by default.</p>
+      </div>
+      <button class="icon-btn modal-close" id="branchRemoteClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <div class="branch-remote-list" id="branchRemoteList"></div>
+    </div>
+    <footer class="modal-foot">
+      <button class="btn ghost" id="branchRemoteCancel">Cancel</button>
+      <div class="spacer"></div>
+      <button class="btn primary" id="branchRemoteConfirm">Push branch</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================================================
+     Add remote
+     ============================================================ -->
+<div class="backdrop" id="remoteAddBackdrop" aria-hidden="true">
+  <div class="modal remote-add-modal" role="dialog" aria-modal="true" aria-labelledby="remoteAddTitle">
+    <header class="modal-head">
+      <div class="modal-icon"><svg class="ico"><use href="#i-globe"/></svg></div>
+      <div class="modal-title">
+        <h2 id="remoteAddTitle">Add remote</h2>
+        <p>Connect this repository to another copy on a server or on disk.</p>
+      </div>
+      <button class="icon-btn modal-close" id="remoteAddClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input class="input mono-input" id="remoteAddName" type="text" placeholder="origin" autocomplete="off" spellcheck="false" aria-label="Remote name">
+        <span class="field-hint">The short name used by fetch, pull and push — for example origin or upstream.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">URL</span>
+        <input class="input mono-input" id="remoteAddUrl" type="text" placeholder="git@github.com:owner/repo.git" autocomplete="off" spellcheck="false" aria-label="Remote URL">
+        <span class="field-hint">HTTPS, SSH or a local path. Used for both fetch and push.</span>
+      </label>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" id="remoteAddCancel">Cancel</button>
+      <button class="btn primary" id="remoteAddConfirm">Add remote</button>
     </footer>
   </div>
 </div>
@@ -6293,6 +6437,7 @@ const state = {
   chatSelectedFile: null,
   chatTreeCollapsed: new Set(),
   chatPreviewOpen: false,
+  chatSideHeight: null,
   chatCommitSha: null,
   chatCommitMessage: "",
   chatCommitFiles: [],
@@ -6303,6 +6448,8 @@ const state = {
   commitActionBusy: false,
   tagAction: null,
   tagRemoteAction: null,
+  branchAction: null,
+  branchRemoteAction: null,
   historyLoading: false,
   historyError: null,
   historySeq: 0,
@@ -6536,7 +6683,17 @@ const ZH = {
   "Removing…": "正在删除…",
   "Choose which remotes to push this tag to. All are selected by default.": "选择要将此标签推送到的远程。默认选中所有远程。",
   "Choose which remotes to delete this tag from. All are selected by default. The local tag is removed too.": "选择要从哪些远程删除此标签。默认选中所有远程，本地标签也会被删除。",
-  "This repository has no remotes. Add one with git remote add, then refresh.": "此仓库未配置远程。使用 git remote add 添加一个，然后刷新。",
+  "This repository has no remotes yet. Add one to fetch, pull, and push.": "此仓库尚未配置远程。添加一个远程以进行获取、拉取和推送。",
+  "Add remote": "添加远程",
+  "New": "新建",
+  "Connect this repository to another copy on a server or on disk.": "将此仓库连接到服务器或磁盘上的另一个副本。",
+  "Name": "名称",
+  "Remote name": "远程名称",
+  "Remote URL": "远程 URL",
+  "The short name used by fetch, pull and push — for example origin or upstream.": "获取、拉取和推送时使用的短名称，例如 origin 或 upstream。",
+  "HTTPS, SSH or a local path. Used for both fetch and push.": "HTTPS、SSH 或本地路径。同时用于获取和推送。",
+  "Enter a remote name": "请输入远程名称",
+  "Enter a remote URL": "请输入远程 URL",
   "No matching remotes": "没有匹配的远程",
   "Remote URL copied to clipboard": "远程 URL 已复制到剪贴板",
   "Copy remote URL": "复制远程 URL",
@@ -6586,6 +6743,12 @@ const ZH = {
   "gone": "已删除",
   "Upstream gone": "上游已删除",
   "Branches refreshed": "分支已刷新",
+  "Push branch": "推送分支",
+  "Remove branch": "删除分支",
+  "Remote-tracking branch": "远程跟踪分支",
+  "Remote-tracking branches can't be removed": "无法删除远程跟踪分支",
+  "Cannot remove the checked-out branch": "无法删除已检出的分支",
+  "Choose which remotes to push this branch to. All are selected by default.": "选择要将此分支推送到的远程。默认选中所有远程。",
   "Tags": "标签",
   "Loading tags…": "正在加载标签…",
   "Tags could not be loaded": "无法加载标签",
@@ -6704,11 +6867,20 @@ const ZH = {
   "newline": "换行",
   "AI can make mistakes": "AI 可能会出错",
   "Changed File Tree": "更改文件树",
+  "Resize changed file tree": "调整更改文件树大小",
+  "Drag to resize": "拖动调整大小",
   "Hide preview": "隐藏预览",
   "New Branch": "新建分支",
   "New Tag": "新建标签",
   "Cherry Pick Commit": "拣选提交",
   "Revert Commit": "还原提交",
+  "Merge in progress": "正在合并",
+  "Resolve the conflicted files, stage them, then commit to finish the merge.": "解决冲突文件、暂存它们，然后提交以完成合并。",
+  "All conflicts are staged. Commit to finish the merge.": "所有冲突均已暂存。提交以完成合并。",
+  "Open File tree": "打开文件树",
+  "Abort merge": "中止合并",
+  "Merge aborted": "已中止合并",
+  "Switch to a branch to merge": "请切换到分支后再合并",
   "Squash into parent": "压缩到父提交",
   "Copy Commit SHA": "复制提交 SHA",
   "Branch name": "分支名称",
@@ -7000,6 +7172,11 @@ const ZH_PATTERNS = [
   [/^(.+) · updated (.+)$/, (m) => `${m[1]} · 更新于 ${m[2]}`],
   [/^Report saved to (.+)$/, (m) => `报告已保存到 ${m[1]}`],
   [/^Updated (.+)$/, (m) => `已更新 ${m[1]}`],
+  [/^Added remote (.+)$/, (m) => `已添加远程 ${m[1]}`],
+  [/^Merge into (.+)$/, (m) => `合并到 ${m[1]}`],
+  [/^Merged (.+) into (.+)$/, (m) => `已将 ${m[1]} 合并到 ${m[2]}`],
+  [/^Merge conflicts in (\d+) files? — resolve them and commit, or abort$/, (m) => `合并冲突：${m[1]} 个文件 — 解决并提交，或中止合并`],
+  [/^Merge stopped — resolve and commit, or abort$/, () => `合并已停止 — 解决并提交，或中止合并`],
   [/^Checked out tag (.+)$/, (m) => `已检出标签 ${m[1]}`],
   [/^Applied (.+)$/, (m) => `已应用 ${m[1]}`],
   [/^Popped (.+)$/, (m) => `已弹出 ${m[1]}`],
@@ -7102,7 +7279,8 @@ const ZH_ATTR_PATTERNS = [
   [/^(.*) — click to preview$/, (m) => `${m[1]} — 点击预览`],
   [/^(.*) — click to preview · (Modified|Added|Deleted|Renamed|Changed)( \(staged\))?$/, (m) => `${m[1]} — 点击预览 · ${ZH_ATTR[m[2]]}${m[3] ? "（已暂存）" : ""}`],
   [/^Use (.+) as the starting point$/, (m) => `使用 ${m[1]} 作为起始分支`],
-  [/^Switch to (.+)$/, (m) => `切换到 ${m[1]}`]
+  [/^Switch to (.+)$/, (m) => `切换到 ${m[1]}`],
+  [/^Already pushed to (.+)$/, (m) => `已推送到 ${m[1]}`]
 ];
 
 const I18N_SKIP_SELECTOR = [
@@ -8517,8 +8695,8 @@ function renderRemotes() {
     list.innerHTML = `<div class="empty-list remotes-empty">
       <span class="e-icon">${icon("globe")}</span>
       <h4>No remotes configured</h4>
-      <p>This repository has no remotes. Add one with git remote add, then refresh.</p>
-      <button class="btn ghost sm" data-action="refresh-remotes">${icon("refresh")}Refresh</button>
+      <p>This repository has no remotes yet. Add one to fetch, pull, and push.</p>
+      <button class="btn ghost sm" data-action="new-remote">${icon("plus")}Add remote</button>
     </div>`;
     return;
   }
@@ -8557,6 +8735,73 @@ function openRemoteUrl(url) {
   toast(`Remote URL opened in browser: ${url}`, "info");
 }
 
+let remoteAddLastFocus = null;
+
+function syncRemoteAddConfirm() {
+  const name = $("#remoteAddName").value.trim();
+  const url = $("#remoteAddUrl").value.trim();
+  $("#remoteAddConfirm").disabled = !name || !url;
+}
+
+function openRemoteAddDialog() {
+  if (!getProject()) return;
+  remoteAddLastFocus = document.activeElement;
+  const nameInput = $("#remoteAddName");
+  const urlInput = $("#remoteAddUrl");
+  nameInput.value = getProjectRemotes().length ? "" : "origin";
+  urlInput.value = "";
+  syncRemoteAddConfirm();
+  const backdrop = $("#remoteAddBackdrop");
+  backdrop.classList.add("is-open");
+  backdrop.setAttribute("aria-hidden", "false");
+  window.setTimeout(() => {
+    const target = nameInput.value ? urlInput : nameInput;
+    target.focus({ preventScroll: true });
+  }, 70);
+}
+
+function closeRemoteAddDialog() {
+  const backdrop = $("#remoteAddBackdrop");
+  if (backdrop) {
+    backdrop.classList.remove("is-open");
+    backdrop.setAttribute("aria-hidden", "true");
+  }
+  if (remoteAddLastFocus && remoteAddLastFocus.focus) remoteAddLastFocus.focus();
+  remoteAddLastFocus = null;
+}
+
+function addRemoteFromDialog() {
+  const project = getProject();
+  if (!project) return;
+  const nameInput = $("#remoteAddName");
+  const urlInput = $("#remoteAddUrl");
+  const name = nameInput.value.trim();
+  const url = urlInput.value.trim();
+  if (!name) {
+    nameInput.focus({ preventScroll: true });
+    toast("Enter a remote name", "warn");
+    return;
+  }
+  if (!url) {
+    urlInput.focus({ preventScroll: true });
+    toast("Enter a remote URL", "warn");
+    return;
+  }
+  if (/\s/.test(name) || name.startsWith("-")) {
+    toast(`Invalid remote name: ${name}`, "warn");
+    return;
+  }
+  const remotes = REMOTES[project.id] || (REMOTES[project.id] = []);
+  if (remotes.some((remote) => remote.name === name)) {
+    toast(`Remote already exists: ${name}`, "warn");
+    return;
+  }
+  remotes.push({ name, fetchUrl: url, pushUrl: url, defaultBranch: null, branches: [] });
+  closeRemoteAddDialog();
+  renderAll();
+  toast(`Added remote ${name}`, "success");
+}
+
 /* ============================================================
    Branches
    ============================================================ */
@@ -8574,6 +8819,22 @@ function branchRowHTML(branch) {
     ? `<span class="branch-upstream" title="${esc(branch.upstream || "No upstream configured")}">${icon("cloud")}${esc(branch.upstream || "no upstream")}</span>`
     : "";
   const shortHead = branch.head ? branch.head.slice(0, 7) : "—";
+  const remotes = getProjectRemotes();
+  const hasRemote = remotes.length > 0;
+  const busy = state.branchAction;
+  const pushBusy = busy && busy.kind === "push" && busy.branchName === branch.name;
+  const removeBusy = busy && busy.kind === "remove" && busy.branchName === branch.name;
+  const remoteName = branch.remote ? branchRemoteName(branch.name) : null;
+  const canPush = !branch.remote && hasRemote;
+  const pushTitle = branch.remote
+    ? (remoteName ? `Already pushed to ${remoteName}` : "Remote-tracking branch")
+    : (hasRemote ? "Push branch" : "No remotes configured");
+  const canRemove = !branch.remote && !branch.current;
+  const removeTitle = branch.remote
+    ? "Remote-tracking branches can't be removed"
+    : branch.current
+      ? "Cannot remove the checked-out branch"
+      : "Remove branch";
   return `<div class="branch-row${branch.current ? " is-current" : ""}${branch.remote ? " is-remote" : ""}">
     <span class="branch-mark">${icon(branch.current ? "check" : branch.remote ? "cloud" : "branch")}</span>
     <div class="branch-main">
@@ -8594,9 +8855,16 @@ function branchRowHTML(branch) {
     <button class="branch-head" data-copy-sha="${esc(branch.head)}" title="Copy commit SHA">${esc(shortHead)}</button>
     <div class="branch-actions">
       <button class="branch-checkout" data-branch-checkout="${esc(branch.name)}" title="Checkout branch"${branch.current ? " disabled" : ""}>${icon("chevron-right")}Checkout</button>
+      <button class="branch-checkout" data-branch-push="${esc(branch.name)}" title="${esc(pushTitle)}"${canPush && !busy ? "" : " disabled"}>${icon(pushBusy ? "refresh" : "upload", pushBusy ? "spin" : "")}${pushBusy ? "Pushing…" : "Push"}</button>
+      <button class="branch-checkout branch-remove" data-branch-remove="${esc(branch.name)}" title="${esc(removeTitle)}"${canRemove && !busy ? "" : " disabled"}>${icon(removeBusy ? "refresh" : "trash", removeBusy ? "spin" : "")}${removeBusy ? "Removing…" : "Remove"}</button>
       <button class="branch-action" data-branch-copy="${esc(branch.name)}" title="Copy branch name" aria-label="Copy branch name">${icon("copy")}</button>
     </div>
   </div>`;
+}
+
+function branchRemoteName(branchName) {
+  const remotes = getProjectRemotes().map((remote) => remote.name).sort((a, b) => b.length - a.length);
+  return remotes.find((name) => branchName.startsWith(`${name}/`)) || null;
 }
 
 function renderBranches() {
@@ -8731,6 +8999,192 @@ function createProjectBranch(branchName, baseName) {
   renderAll();
   toast(`Created and switched to '${name}' from '${base.name}'`, "success");
   return true;
+}
+
+function requestBranchPush(branchName) {
+  const branch = getProjectBranches().find((entry) => !entry.remote && entry.name === branchName);
+  if (!branch || state.branchAction) return;
+  const remotes = getProjectRemotes();
+  if (!remotes.length) {
+    toast("No remotes configured", "warn");
+    return;
+  }
+  if (remotes.length === 1) {
+    runMockBranchPush(branchName, [remotes[0].name]);
+    return;
+  }
+  openBranchRemoteDialog(branchName);
+}
+
+function runMockBranchPush(branchName, remoteNames) {
+  if (!remoteNames.length || state.branchAction) return;
+  state.branchAction = { kind: "push", branchName };
+  renderBranches();
+  window.setTimeout(() => {
+    const project = getProject();
+    const branches = getProjectBranches();
+    const branch = branches.find((entry) => !entry.remote && entry.name === branchName);
+    state.branchAction = null;
+    if (!branch) {
+      renderBranches();
+      toast("Unknown branch", "warn");
+      return;
+    }
+    const created = [];
+    const pushed = [];
+    remoteNames.forEach((remoteName) => {
+      const remote = getProjectRemotes().find((entry) => entry.name === remoteName);
+      if (!remote) return;
+      pushed.push(remoteName);
+      if (!remote.branches.includes(branchName)) {
+        remote.branches.push(branchName);
+        created.push(`${remoteName}/${branchName}`);
+      }
+      const trackingName = `${remoteName}/${branchName}`;
+      const tracking = branches.find((entry) => entry.remote && entry.name === trackingName);
+      if (tracking) {
+        tracking.head = branch.head;
+        tracking.author = branch.author;
+        tracking.when = branch.when;
+        tracking.subject = branch.subject;
+      } else {
+        branches.push({
+          name: trackingName,
+          remote: true,
+          current: false,
+          head: branch.head,
+          upstream: null,
+          ahead: 0,
+          behind: 0,
+          gone: false,
+          author: branch.author,
+          when: branch.when,
+          subject: branch.subject
+        });
+      }
+      const headCommit = project.history.find((commit) => commit.sha === branch.head);
+      if (headCommit && Array.isArray(headCommit.refs) && !headCommit.refs.includes(trackingName)) {
+        headCommit.refs.push(trackingName);
+      }
+    });
+    const upstreamRemote = branch.upstream ? branchRemoteName(branch.upstream) : null;
+    const pushedUpstream = !upstreamRemote || pushed.includes(upstreamRemote);
+    if (!branch.upstream && pushed.length) branch.upstream = `${pushed[0]}/${branchName}`;
+    if (pushedUpstream) {
+      branch.ahead = 0;
+      branch.gone = false;
+      if (branch.current) {
+        project.ahead = 0;
+        if (!project.upstream) project.upstream = branch.upstream;
+      }
+    }
+    renderAll();
+    if (!pushed.length) {
+      toast("Unknown remote", "warn");
+      return;
+    }
+    toast(created.length
+      ? `Pushed ${branchName} to ${pushed.join(", ")} · created ${created.join(", ")}`
+      : `Pushed ${branchName} to ${pushed.join(", ")}`, "success");
+  }, 520);
+}
+
+function requestBranchRemove(branchName) {
+  const branch = getProjectBranches().find((entry) => !entry.remote && entry.name === branchName);
+  if (!branch || state.branchAction) return;
+  if (branch.current) {
+    toast("Cannot remove the checked-out branch", "warn");
+    return;
+  }
+  const zh = state.language === "zh-CN";
+  const message = zh
+    ? `删除分支“${branchName}”？提交仍会保留在仓库中。`
+    : `Remove branch “${branchName}”? The commits stay in the repository.`;
+  if (!window.confirm(message)) return;
+  runMockBranchRemove(branchName);
+}
+
+function runMockBranchRemove(branchName) {
+  if (state.branchAction) return;
+  state.branchAction = { kind: "remove", branchName };
+  renderBranches();
+  window.setTimeout(() => {
+    const project = getProject();
+    const branches = getProjectBranches();
+    const index = branches.findIndex((entry) => !entry.remote && entry.name === branchName);
+    state.branchAction = null;
+    if (index === -1) {
+      renderBranches();
+      toast("Unknown branch", "warn");
+      return;
+    }
+    branches.splice(index, 1);
+    project.history.forEach((commit) => {
+      if (Array.isArray(commit.refs)) commit.refs = commit.refs.filter((ref) => ref !== branchName);
+    });
+    renderAll();
+    toast(`Removed branch ${branchName}`, "info");
+  }, 420);
+}
+
+let branchRemoteLastFocus = null;
+
+function openBranchRemoteDialog(branchName) {
+  const remotes = getProjectRemotes();
+  if (!remotes.length || state.branchAction) return;
+  branchRemoteLastFocus = document.activeElement;
+  state.branchRemoteAction = { branchName, selected: new Set(remotes.map((remote) => remote.name)) };
+  renderBranchRemoteList();
+  const backdrop = $("#branchRemoteBackdrop");
+  backdrop.classList.add("is-open");
+  backdrop.setAttribute("aria-hidden", "false");
+  window.setTimeout(() => {
+    const first = $("#branchRemoteList input");
+    if (first) first.focus({ preventScroll: true });
+  }, 70);
+}
+
+function renderBranchRemoteList() {
+  const action = state.branchRemoteAction;
+  const list = $("#branchRemoteList");
+  if (!action || !list) return;
+  list.innerHTML = getProjectRemotes().map((remote) => `<label class="branch-remote-option">
+      <input type="checkbox" data-branch-remote="${esc(remote.name)}"${action.selected.has(remote.name) ? " checked" : ""}>
+      <span class="branch-remote-text">
+        <span class="branch-remote-name">${esc(remote.name)}</span>
+        <span class="branch-remote-url">${esc(remote.pushUrl || remote.fetchUrl)}</span>
+      </span>
+    </label>`).join("");
+  updateBranchRemoteConfirm();
+}
+
+function updateBranchRemoteConfirm() {
+  const action = state.branchRemoteAction;
+  const confirm = $("#branchRemoteConfirm");
+  if (!action || !confirm) return;
+  confirm.disabled = action.selected.size === 0;
+}
+
+function closeBranchRemoteDialog() {
+  state.branchRemoteAction = null;
+  const backdrop = $("#branchRemoteBackdrop");
+  if (backdrop) {
+    backdrop.classList.remove("is-open");
+    backdrop.setAttribute("aria-hidden", "true");
+  }
+  const list = $("#branchRemoteList");
+  if (list) list.innerHTML = "";
+  if (branchRemoteLastFocus && branchRemoteLastFocus.focus) branchRemoteLastFocus.focus();
+  branchRemoteLastFocus = null;
+}
+
+function confirmBranchRemoteDialog() {
+  const action = state.branchRemoteAction;
+  if (!action) return;
+  const selected = [...action.selected];
+  const branchName = action.branchName;
+  closeBranchRemoteDialog();
+  runMockBranchPush(branchName, selected);
 }
 
 function branchPickRowHTML(branch, baseName) {
@@ -10124,6 +10578,7 @@ function openCommitMenu(row, x, y) {
     <div class="context-menu-sep"></div>
     <button class="context-menu-item" data-commit-action="cherry-pick">${icon("git-commit")}<span class="context-menu-label">Cherry Pick Commit</span></button>
     <button class="context-menu-item" data-commit-action="revert">${icon("refresh")}<span class="context-menu-label">Revert Commit</span></button>
+    <button class="context-menu-item" data-commit-action="merge"${getProject()?.detached ? ` disabled title="Switch to a branch to merge"` : ""}>${icon("git-merge")}<span class="context-menu-label">Merge into ${esc(commit.branch)}</span></button>
     <div class="context-menu-sep"></div>
     <button class="context-menu-item is-danger" data-commit-action="reset">${icon("alert")}<span class="context-menu-label">Reset ${esc(commit.branch)} to here</span></button>
     <button class="context-menu-item" data-commit-action="squash"${commit.root ? ` disabled title="The root commit has no parent"` : ""}>${icon("git-merge")}<span class="context-menu-label">Squash into parent</span></button>
@@ -10145,6 +10600,153 @@ function closeCommitMenu() {
   }
   $$(".chat-history-row.is-context-target").forEach((el) => el.classList.remove("is-context-target"));
   state.contextCommit = null;
+}
+
+/* Merge into the current branch — the mockup stops on a conflict so the tree
+   and the merge banner can be demonstrated without touching real files. */
+const CONFLICT_MARK = "<<<<<<<";
+const CONFLICT_SEP = "=======";
+const CONFLICT_END = ">>>>>>>";
+const MOCK_MERGE_CONFLICTS = {
+  "acme-console": {
+    path: "src/lib/session.ts",
+    content: `export async function createSession(input) {
+${CONFLICT_MARK} HEAD
+  return sessions.put(input.userId, input);
+${CONFLICT_SEP}
+  return sessions.merge(input.userId, input);
+${CONFLICT_END} {{short}}
+}
+`,
+    diff: `@@ -8,4 +8,8 @@ export async function createSession(input) {
+ export async function createSession(input) {
++${CONFLICT_MARK} HEAD
+   return sessions.put(input.userId, input);
++=======
++  return sessions.merge(input.userId, input);
++${CONFLICT_END} {{short}}
+ }
+`
+  },
+  "orbit-api": {
+    path: "internal/api/router.go",
+    content: `func newRouter(limiter *Limiter) *Router {
+${CONFLICT_MARK} HEAD
+	return newRouterWithStore(limiter, memory.NewStore())
+${CONFLICT_SEP}
+	return newRouterWithStore(limiter, redis.NewStore())
+${CONFLICT_END} {{short}}
+}
+`,
+    diff: `@@ -12,4 +12,8 @@ func newRouter(limiter *Limiter) *Router {
+ func newRouter(limiter *Limiter) *Router {
++${CONFLICT_MARK} HEAD
+    return newRouterWithStore(limiter, memory.NewStore())
++=======
++	return newRouterWithStore(limiter, redis.NewStore())
++${CONFLICT_END} {{short}}
+ }
+`
+  },
+  "atlas-design": {
+    path: "src/components/Button.tsx",
+    content: `export function Button({ tone = "primary", ...props }: ButtonProps) {
+${CONFLICT_MARK} HEAD
+  return <button className={styles.primary} {...props} />;
+${CONFLICT_SEP}
+  return <button className={styles[tone]} {...props} />;
+${CONFLICT_END} {{short}}
+}
+`,
+    diff: `@@ -18,4 +18,8 @@ export function Button({ tone = "primary", ...props }: ButtonProps) {
+ export function Button({ tone = "primary", ...props }: ButtonProps) {
++${CONFLICT_MARK} HEAD
+   return <button className={styles.primary} {...props} />;
++=======
++  return <button className={styles[tone]} {...props} />;
++${CONFLICT_END} {{short}}
+ }
+`
+  },
+  "dotfiles": {
+    path: "README.md",
+    content: `# dotfiles
+${CONFLICT_MARK} HEAD
+Managed with GNU Stow and starship.
+${CONFLICT_SEP}
+Managed with Chezmoi and starship.
+${CONFLICT_END} {{short}}
+`,
+    diff: `@@ -1,3 +1,7 @@
+ # dotfiles
++${CONFLICT_MARK} HEAD
+ Managed with GNU Stow and starship.
++=======
++Managed with Chezmoi and starship.
++${CONFLICT_END} {{short}}
+`
+  }
+};
+
+let mockMergeBackup = null;
+
+function runMockMerge(commit) {
+  const project = getProject();
+  if (!project) return;
+  if (project.mergeInProgress) {
+    toast("A merge is already in progress", "warn");
+    return;
+  }
+  const template = MOCK_MERGE_CONFLICTS[project.id] || MOCK_MERGE_CONFLICTS["acme-console"];
+  const previewKey = `${project.id}::${template.path}`;
+  const hadPreview = Object.prototype.hasOwnProperty.call(FILE_PREVIEWS, previewKey);
+  const previousPreview = FILE_PREVIEWS[previewKey];
+  const previousFiles = project.files;
+  const previousSelected = state.chatSelectedFile;
+  const content = template.content.replaceAll("{{short}}", commit.short);
+  project.files = [
+    { path: template.path, status: "U", staged: false, add: 0, del: 0, diff: template.diff.replaceAll("{{short}}", commit.short) },
+    ...project.files.filter((file) => file.path !== template.path)
+  ];
+  project.mergeInProgress = true;
+  FILE_PREVIEWS[previewKey] = content;
+  mockMergeBackup = { project, previewKey, previousPreview, previousFiles, previousSelected, hadPreview };
+  state.chatCommitSha = null;
+  state.chatSelectedFile = template.path;
+  state.chatPaneMode = "preview";
+  state.chatPreviewOpen = true;
+  renderAll();
+  toast(`Merge conflicts in 1 file — resolve them and commit, or abort`, "warn");
+}
+
+function abortMockMerge() {
+  const backup = mockMergeBackup;
+  if (!backup) return;
+  const zh = state.language === "zh-CN";
+  if (!confirm(zh ? "中止合并并丢弃冲突解决结果？" : "Abort the merge and discard conflict resolutions?")) return;
+  const { project, previewKey, previousPreview, previousFiles, previousSelected, hadPreview } = backup;
+  project.files = previousFiles;
+  project.mergeInProgress = false;
+  if (hadPreview) FILE_PREVIEWS[previewKey] = previousPreview;
+  else delete FILE_PREVIEWS[previewKey];
+  mockMergeBackup = null;
+  state.chatSelectedFile = previousSelected && project.files.some((file) => file.path === previousSelected)
+    ? previousSelected
+    : pickChatFile(project);
+  renderAll();
+  toast("Merge aborted", "success");
+}
+
+function openMockMergeFiles() {
+  const project = getProject();
+  if (!project) return;
+  const conflict = project.files.find((file) => file.status === "U");
+  if (conflict) {
+    state.selectedFile = conflict.path;
+    expandTreeAncestors(conflict.path);
+  }
+  switchTab("files");
+  if (conflict) window.setTimeout(() => $("#commitMessage")?.focus(), 80);
 }
 
 function openCommitActionModal(type, commit) {
@@ -10508,6 +11110,21 @@ function renderChatSide() {
   if (panel) panel.classList.toggle("is-preview-closed", !state.chatPreviewOpen);
   const previousScroll = changes.scrollTop;
   const pct = stats.total ? Math.round((stats.staged / stats.total) * 100) : 0;
+  const conflictCount = project.mergeInProgress ? project.files.filter((file) => file.status === "U").length : 0;
+  const mergeBar = project.mergeInProgress
+    ? `<div class="chat-merge-bar">
+      <div class="chat-merge-copy">
+        <span class="chat-merge-title">${icon("alert")}Merge in progress</span>
+        <span class="chat-merge-note">${conflictCount
+          ? "Resolve the conflicted files, stage them, then commit to finish the merge."
+          : "All conflicts are staged. Commit to finish the merge."}</span>
+      </div>
+      <div class="chat-merge-actions">
+        <button class="chat-merge-open" data-action="open-merge-files">${icon("folder")}Open File tree</button>
+        <button class="chat-merge-abort" data-action="abort-merge">Abort merge</button>
+      </div>
+    </div>`
+    : "";
 
   head.innerHTML = `<div class="csh-row">
     <div class="csh-title">${icon("folder")}<span class="eyebrow">Changed File Tree</span><span class="csh-count">${stats.total}</span></div>
@@ -10516,7 +11133,8 @@ function renderChatSide() {
     </div>
   </div>
   <div class="csh-meta"><span class="g-dot staged"></span>${stats.staged} staged<span class="g-dot unstaged"></span>${stats.unstaged} unstaged</div>
-  <div class="chat-stage-bar"><i style="width:${pct}%"></i></div>`;
+  <div class="chat-stage-bar"><i style="width:${pct}%"></i></div>
+  ${mergeBar}`;
 
   side.classList.toggle("is-empty", !stats.total);
   if (!stats.total) {
@@ -10563,6 +11181,78 @@ function renderChat() {
   renderChatHistory();
   renderChatSide();
   syncChatInput();
+}
+
+/* ============================================================
+   Chat split — drag the divider between the file tree and the chat
+   ============================================================ */
+const CHAT_SIDE_MIN = 170;
+const CHAT_CHAT_MIN = 320;
+let chatSideDrag = null;
+
+function chatSideLimits() {
+  const center = $(".chat-center");
+  const total = center ? center.getBoundingClientRect().height : 0;
+  return { min: CHAT_SIDE_MIN, max: Math.max(CHAT_SIDE_MIN, Math.floor(total) - CHAT_CHAT_MIN - 1) };
+}
+
+function chatSideHeight() {
+  const side = $("#chatSide");
+  return side ? side.getBoundingClientRect().height : 0;
+}
+
+function syncChatResizerA11y(height) {
+  const resizer = $("#chatResizer");
+  const center = $(".chat-center");
+  if (!resizer || !center) return;
+  const total = center.getBoundingClientRect().height;
+  if (!total) return;
+  resizer.setAttribute("aria-valuenow", String(Math.round((height / total) * 100)));
+}
+
+function applyChatSideHeight(height) {
+  const side = $("#chatSide");
+  if (!side) return;
+  const { min, max } = chatSideLimits();
+  const clamped = Math.round(Math.max(min, Math.min(max, height)));
+  side.style.flex = `0 0 ${clamped}px`;
+  syncChatResizerA11y(clamped);
+}
+
+function startChatResize(event) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const resizer = event.currentTarget;
+  chatSideDrag = { pointerId: event.pointerId, startY: event.clientY, startHeight: chatSideHeight() };
+  resizer.setPointerCapture?.(event.pointerId);
+  resizer.classList.add("is-dragging");
+  document.body.classList.add("is-resizing-chat");
+}
+
+function moveChatResize(event) {
+  if (!chatSideDrag || event.pointerId !== chatSideDrag.pointerId) return;
+  event.preventDefault();
+  state.chatSideHeight = chatSideDrag.startHeight + event.clientY - chatSideDrag.startY;
+  applyChatSideHeight(state.chatSideHeight);
+}
+
+function endChatResize(event) {
+  if (!chatSideDrag) return;
+  if (event && event.pointerId !== chatSideDrag.pointerId) return;
+  const resizer = $("#chatResizer");
+  if (resizer) {
+    if (resizer.hasPointerCapture?.(chatSideDrag.pointerId)) {
+      resizer.releasePointerCapture(chatSideDrag.pointerId);
+    }
+    resizer.classList.remove("is-dragging");
+  }
+  document.body.classList.remove("is-resizing-chat");
+  chatSideDrag = null;
+}
+
+function nudgeChatSide(delta) {
+  state.chatSideHeight = chatSideHeight() + delta;
+  applyChatSideHeight(state.chatSideHeight);
 }
 
 function navigateChatHistory(direction, input) {
@@ -10719,6 +11409,9 @@ function selectProject(id) {
   }
   state.tagAction = null;
   if (state.tagRemoteAction) closeTagRemoteDialog();
+  state.branchAction = null;
+  if (state.branchRemoteAction) closeBranchRemoteDialog();
+  if ($("#remoteAddBackdrop").classList.contains("is-open")) closeRemoteAddDialog();
   state.fileQuery = "";
   state.worktreesQuery = "";
   state.remotesQuery = "";
@@ -10821,6 +11514,7 @@ function toggleStage(path) {
   const file = p.files.find((f) => f.path === path);
   if (!file) return;
   file.staged = !file.staged;
+  if (file.staged && file.status === "U") file.status = "M";
   refreshWorktree();
 }
 
@@ -10865,6 +11559,12 @@ function commitChanges() {
     stats: [totalAdd, totalDel]
   });
   p.files = p.files.filter((f) => !f.staged);
+  if (mockMergeBackup && mockMergeBackup.project === p) {
+    if (mockMergeBackup.hadPreview) FILE_PREVIEWS[mockMergeBackup.previewKey] = mockMergeBackup.previousPreview;
+    else delete FILE_PREVIEWS[mockMergeBackup.previewKey];
+    mockMergeBackup = null;
+  }
+  p.mergeInProgress = false;
   p.ahead += 1;
   p.commitDraft = "";
   input.value = "";
@@ -11367,6 +12067,32 @@ function init() {
   $("#chatSend").addEventListener("click", () => sendChatMessage(chatInput.value));
   $("#chatNew").addEventListener("click", resetChat);
 
+  // Chat splitter between the changed file tree and the AI chat
+  const chatResizer = $("#chatResizer");
+  chatResizer.addEventListener("pointerdown", startChatResize);
+  chatResizer.addEventListener("pointermove", moveChatResize);
+  chatResizer.addEventListener("pointerup", endChatResize);
+  chatResizer.addEventListener("pointercancel", endChatResize);
+  chatResizer.addEventListener("lostpointercapture", endChatResize);
+  chatResizer.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 48 : 16;
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      nudgeChatSide(-step);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      nudgeChatSide(step);
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      state.chatSideHeight = e.key === "Home" ? 0 : chatSideLimits().max;
+      applyChatSideHeight(state.chatSideHeight);
+    }
+  });
+  window.addEventListener("resize", () => {
+    if (state.chatSideHeight != null) applyChatSideHeight(state.chatSideHeight);
+    else syncChatResizerA11y(chatSideHeight());
+  });
+
   // Chat suggestions, file references, and copy actions
   $("#chatContextRow").addEventListener("click", (e) => {
     const chip = e.target.closest("[data-custom-prompt]");
@@ -11442,6 +12168,8 @@ function init() {
       toast(`Cherry-picked ${commit.short}`, "success");
     } else if (action === "revert") {
       toast(`Reverted ${commit.short}`, "success");
+    } else if (action === "merge") {
+      runMockMerge(commit);
     } else if (action === "squash" && !commit.root) {
       if (confirm(tx("Squash this commit into its parent? This rewrites history.", "将此提交压缩到父提交？这会重写历史。"))) {
         toast(`Squashed ${commit.short} into its parent`, "success");
@@ -11556,6 +12284,16 @@ function init() {
       checkoutBranchAction(checkout.dataset.branchCheckout);
       return;
     }
+    const push = e.target.closest("[data-branch-push]");
+    if (push) {
+      requestBranchPush(push.dataset.branchPush);
+      return;
+    }
+    const remove = e.target.closest("[data-branch-remove]");
+    if (remove) {
+      requestBranchRemove(remove.dataset.branchRemove);
+      return;
+    }
     const copy = e.target.closest("[data-branch-copy]");
     if (copy) {
       copyText(copy.dataset.branchCopy, "Branch name copied to clipboard");
@@ -11655,6 +12393,8 @@ function init() {
     else if (action === "open-terminal") openProjectTerminal();
     else if (action === "hide-chat-preview") hideChatPreview();
     else if (action === "show-worktree") exitChatCommitMode();
+    else if (action === "abort-merge") abortMockMerge();
+    else if (action === "open-merge-files") openMockMergeFiles();
     else if (action === "copy-path") copyText(getProject().path, "Repository path copied to clipboard");
     else if (action === "open-worktree") {
       state.fileQuery = "";
@@ -11678,6 +12418,8 @@ function init() {
       $("#tabSearch").value = "";
       syncSearchUI($("#tabSearchWrap"), $("#tabSearch"));
       renderWorktrees();
+    } else if (action === "new-remote") {
+      openRemoteAddDialog();
     } else if (action === "refresh-remotes") {
       renderRemotes();
       toast("Remotes refreshed", "success");
@@ -11788,6 +12530,40 @@ function init() {
     else action.selected.delete(input.dataset.tagRemote);
     updateTagRemoteConfirm();
   });
+
+  // Branch remote picker
+  $("#branchRemoteClose").addEventListener("click", closeBranchRemoteDialog);
+  $("#branchRemoteCancel").addEventListener("click", closeBranchRemoteDialog);
+  $("#branchRemoteConfirm").addEventListener("click", confirmBranchRemoteDialog);
+  $("#branchRemoteBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("#branchRemoteBackdrop")) closeBranchRemoteDialog();
+  });
+  $("#branchRemoteList").addEventListener("change", (e) => {
+    const input = e.target.closest("[data-branch-remote]");
+    const action = state.branchRemoteAction;
+    if (!input || !action) return;
+    if (input.checked) action.selected.add(input.dataset.branchRemote);
+    else action.selected.delete(input.dataset.branchRemote);
+    updateBranchRemoteConfirm();
+  });
+
+  // Add remote dialog
+  $("#remoteAddClose").addEventListener("click", closeRemoteAddDialog);
+  $("#remoteAddCancel").addEventListener("click", closeRemoteAddDialog);
+  $("#remoteAddConfirm").addEventListener("click", addRemoteFromDialog);
+  $("#remoteAddBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("#remoteAddBackdrop")) closeRemoteAddDialog();
+  });
+  $("#remoteAddName").addEventListener("input", syncRemoteAddConfirm);
+  $("#remoteAddUrl").addEventListener("input", syncRemoteAddConfirm);
+  [$("#remoteAddName"), $("#remoteAddUrl")].forEach((input) => {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        addRemoteFromDialog();
+      }
+    });
+  });
   $("#branchFilter").addEventListener("input", (e) => {
     state.branchModalQuery = e.target.value;
     renderBranchModal();
@@ -11840,7 +12616,9 @@ function init() {
     const settingsOpen = $("#settingsBackdrop").classList.contains("is-open");
     const aboutOpen = $("#aboutBackdrop").classList.contains("is-open");
     const branchOpen = $("#branchBackdrop").classList.contains("is-open");
+    const branchRemoteOpen = $("#branchRemoteBackdrop").classList.contains("is-open");
     const tagRemoteOpen = $("#tagRemoteBackdrop").classList.contains("is-open");
+    const remoteAddOpen = $("#remoteAddBackdrop").classList.contains("is-open");
     const actionOpen = $("#commitActionBackdrop").classList.contains("is-open");
     const menuOpen = !$("#commitMenu").hidden;
     if ((e.metaKey || e.ctrlKey) && e.key === ",") {
@@ -11864,9 +12642,19 @@ function init() {
         closeBranchModal();
         return;
       }
+      if (branchRemoteOpen) {
+        e.preventDefault();
+        closeBranchRemoteDialog();
+        return;
+      }
       if (tagRemoteOpen) {
         e.preventDefault();
         closeTagRemoteDialog();
+        return;
+      }
+      if (remoteAddOpen) {
+        e.preventDefault();
+        closeRemoteAddDialog();
         return;
       }
       if (aboutOpen) {
@@ -11887,9 +12675,15 @@ function init() {
       } else if (branchOpen) {
         e.preventDefault();
         createBranchFromModal();
+      } else if (branchRemoteOpen) {
+        e.preventDefault();
+        confirmBranchRemoteDialog();
       } else if (tagRemoteOpen) {
         e.preventDefault();
         confirmTagRemoteDialog();
+      } else if (remoteAddOpen) {
+        e.preventDefault();
+        addRemoteFromDialog();
       } else if (settingsOpen) {
         e.preventDefault();
         saveSettings();
@@ -11908,6 +12702,7 @@ function init() {
   state.chatPaneMode = "preview";
   $("#commitMessage").value = initial.commitDraft || "";
   renderAll();
+  syncChatResizerA11y(chatSideHeight());
   translateUI();
   startLanguageObserver();
 }

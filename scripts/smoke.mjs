@@ -503,6 +503,91 @@ try {
     throw new Error('The local branch created for a remote branch does not track it.');
   }
 
+  // Branch actions: Push on local branches, Remove on non-current local branches.
+  await window.locator('#tabBranches').click();
+  await window.waitForSelector('#branchesPanel.is-active .branch-row', { timeout: 10_000 });
+  const branchRows = await window.locator('#branchesList .branch-row').count();
+  const branchPushButtons = await window.locator('#branchesList [data-branch-push]').count();
+  const branchRemoveButtons = await window.locator('#branchesList [data-branch-remove]').count();
+  if (branchPushButtons !== branchRows || branchRemoveButtons !== branchRows) {
+    throw new Error(`Branch actions are incomplete: ${branchRows} rows, ${branchPushButtons} push, ${branchRemoveButtons} remove.`);
+  }
+  if (await window.locator('#branchesList .branch-row.is-current [data-branch-remove]').isDisabled() === false) {
+    throw new Error('The current branch Remove button is enabled.');
+  }
+  if (await window.locator('#branchesList .branch-row.is-current [data-branch-push]').isDisabled()) {
+    throw new Error('The current branch Push button is disabled.');
+  }
+  if (await window.locator('[data-branch-push="origin/main"]').isDisabled() === false) {
+    throw new Error('A remote-tracking branch Push button is enabled.');
+  }
+
+  // Two remotes: the picker defaults to all checked and creates missing branches.
+  await window.waitForFunction(() => {
+    const button = document.querySelector('[data-branch-push="smoke-bulk"]');
+    return button && !button.disabled;
+  }, null, { timeout: 10_000 });
+  await window.locator('[data-branch-push="smoke-bulk"]').click();
+  await window.waitForSelector('#branchRemoteBackdrop.is-open', { timeout: 5_000 });
+  if (await window.locator('#branchRemoteList input[type=checkbox]').count() !== 2) {
+    throw new Error('Branch push dialog did not list both remotes.');
+  }
+  if (await window.locator('#branchRemoteList input[type=checkbox]:checked').count() !== 2) {
+    throw new Error('Branch push dialog did not check all remotes by default.');
+  }
+  if ((await window.locator('#branchRemoteConfirm').innerText()) !== 'Push branch') {
+    throw new Error('Branch push dialog has the wrong confirm label.');
+  }
+  await window.locator('#branchRemoteList input[data-branch-remote="mirror"]').uncheck();
+  if (await window.locator('#branchRemoteConfirm').isDisabled()) {
+    throw new Error('Branch push confirm disabled with one remote selected.');
+  }
+  await window.locator('#branchRemoteList input[data-branch-remote="mirror"]').check();
+  await window.locator('#branchRemoteConfirm').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Pushed smoke-bulk to origin, mirror')), null, { timeout: 20_000 });
+  if (git(['rev-parse', '--abbrev-ref', 'smoke-bulk@{upstream}']) !== 'origin/smoke-bulk') {
+    throw new Error('Pushing a branch did not set upstream tracking.');
+  }
+  for (const remote of ['origin', 'mirror']) {
+    if (!git(['ls-remote', '--heads', remote]).includes('refs/heads/smoke-bulk')) {
+      throw new Error(`Branch smoke-bulk was not created on ${remote}.`);
+    }
+  }
+  await window.waitForFunction(() => document.querySelector('[data-branch-push="origin/smoke-bulk"]')
+    && document.querySelector('[data-branch-push="mirror/smoke-bulk"]'), null, { timeout: 15_000 });
+  if (await window.locator('[data-branch-push="origin/smoke-bulk"]').isDisabled() === false) {
+    throw new Error('The new remote-tracking branch Push button is enabled.');
+  }
+
+  // Remove: cancel first, then delete a disposable local branch.
+  git(['branch', 'smoke-remove']);
+  await window.locator('[data-action="refresh-branches"]').click();
+  await window.waitForFunction(() => {
+    const button = document.querySelector('[data-branch-remove="smoke-remove"]');
+    return button && !button.disabled;
+  }, null, { timeout: 15_000 });
+  await window.evaluate(() => {
+    window.confirm = () => false;
+  });
+  await window.locator('[data-branch-remove="smoke-remove"]').click();
+  if (git(['branch', '--list', 'smoke-remove']) === '') {
+    throw new Error('Dismissing the Remove confirmation deleted the branch.');
+  }
+  await window.evaluate(() => {
+    window.confirm = () => true;
+  });
+  await window.locator('[data-branch-remove="smoke-remove"]').click();
+  await window.waitForFunction(() => !document.querySelector('[data-branch-remove="smoke-remove"]'), null, { timeout: 20_000 });
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Removed branch smoke-remove')), null, { timeout: 20_000 });
+  if (git(['branch', '--list', 'smoke-remove']) !== '') {
+    throw new Error('Removing a branch left it in the repository.');
+  }
+  await window.evaluate(() => {
+    window.confirm = () => false;
+  });
+
   await window.locator('#tabTags').click();
   await window.waitForSelector('#tagsPanel.is-active .tag-row', { timeout: 10_000 });
   const tagCount = await window.locator('#tagsList .tag-row').count();
@@ -630,6 +715,53 @@ try {
     throw new Error('No-remote remove left the local tag behind.');
   }
 
+  // Add remote: the New button opens a dialog and writes a real git remote.
+  await window.locator('#tabRemotes').click();
+  await window.waitForFunction(() => {
+    const empty = document.querySelector('#remotesList .remotes-empty h4');
+    return empty && empty.textContent === 'No remotes configured';
+  }, null, { timeout: 10_000 });
+  await window.locator('.remotes-head [data-action="new-remote"]').click();
+  await window.waitForSelector('#remoteAddBackdrop.is-open', { timeout: 5_000 });
+  if ((await window.locator('#remoteAddName').inputValue()) !== 'origin') {
+    throw new Error('Add remote dialog did not default the name to origin on a repo without remotes.');
+  }
+  if (!(await window.locator('#remoteAddConfirm').isDisabled())) {
+    throw new Error('Add remote confirm was enabled without a URL.');
+  }
+  await window.locator('#remoteAddUrl').fill(remoteOriginDir);
+  if (await window.locator('#remoteAddConfirm').isDisabled()) {
+    throw new Error('Add remote confirm stayed disabled with a name and URL.');
+  }
+  await window.locator('#remoteAddConfirm').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Added remote origin')), null, { timeout: 10_000 });
+  await window.waitForSelector('#remotesList .remote-row', { timeout: 10_000 });
+  if (git(['remote', 'get-url', 'origin']) !== remoteOriginDir) {
+    throw new Error('The add-remote dialog did not write origin to the repository config.');
+  }
+  if (!(await window.locator('#remotesList').innerText()).includes('origin')) {
+    throw new Error('The newly added remote was not rendered in the list.');
+  }
+
+  // Duplicate and invalid names keep the dialog open and surface an error.
+  await window.locator('.remotes-head [data-action="new-remote"]').click();
+  await window.waitForSelector('#remoteAddBackdrop.is-open', { timeout: 5_000 });
+  await window.locator('#remoteAddName').fill('origin');
+  await window.locator('#remoteAddUrl').fill(remoteOriginDir);
+  await window.locator('#remoteAddConfirm').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Remote already exists: origin')), null, { timeout: 10_000 });
+  if (!(await window.locator('#remoteAddBackdrop').getAttribute('class'))?.includes('is-open')) {
+    throw new Error('A duplicate remote closed the add dialog.');
+  }
+  await window.locator('#remoteAddName').fill('bad name');
+  await window.locator('#remoteAddConfirm').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Invalid remote name: bad name')), null, { timeout: 10_000 });
+  await window.keyboard.press('Escape');
+  await window.waitForFunction(() => !document.querySelector('#remoteAddBackdrop')?.classList.contains('is-open'), null, { timeout: 5_000 });
+
   await window.locator('#tabStashes').click();
   await window.waitForSelector('#stashesPanel.is-active .stash-row', { timeout: 10_000 });
   const stashCount = await window.locator('#stashesList .stash-row').count();
@@ -729,6 +861,9 @@ try {
   const commitMenuLabels = await window.locator('#commitMenu .context-menu-label').allInnerTexts();
   for (const label of ['New Branch', 'New Tag', 'Cherry Pick Commit', 'Revert Commit', 'Squash into parent', 'Copy Commit SHA']) {
     if (!commitMenuLabels.includes(label)) throw new Error(`Commit menu is missing “${label}”.`);
+  }
+  if (!commitMenuLabels.some((label) => label.startsWith('Merge into '))) {
+    throw new Error('Commit menu is missing the Merge into <branch> action.');
   }
   if (!commitMenuLabels.some((label) => label.startsWith('Reset ') && label.endsWith(' to here'))) {
     throw new Error('Commit menu is missing the Reset action.');
@@ -924,6 +1059,84 @@ try {
   await window.locator('#settingsClose').click();
   await window.waitForFunction(() => !document.querySelector('#settingsBackdrop')?.classList.contains('is-open'), null, { timeout: 5_000 });
 
+  // Merge into the current branch: a clean fast-forward, then a conflict that
+  // stays in progress, shows its files in the changed-file tree, and aborts.
+  const mergeBranch = git(['branch', '--show-current']);
+  git(['checkout', '-q', '-b', 'smoke-merge-conflict']);
+  await fs.appendFile(path.join(repoDir, 'README.md'), '\nConflict from the merge branch.\n');
+  git(['add', 'README.md']);
+  git(['-c', 'user.name=Smoke Test', '-c', 'user.email=smoke@example.com', 'commit', '-q', '-m', 'Merge branch change']);
+  git(['checkout', '-q', mergeBranch]);
+  await fs.appendFile(path.join(repoDir, 'README.md'), '\nConflict from the current branch.\n');
+  git(['add', 'README.md']);
+  git(['-c', 'user.name=Smoke Test', '-c', 'user.email=smoke@example.com', 'commit', '-q', '-m', 'Current branch change']);
+  git(['checkout', '-q', '-b', 'smoke-merge-clean']);
+  await fs.writeFile(path.join(repoDir, 'docs', 'merge-clean.txt'), 'Clean merge file.\n');
+  git(['add', 'docs/merge-clean.txt']);
+  git(['-c', 'user.name=Smoke Test', '-c', 'user.email=smoke@example.com', 'commit', '-q', '-m', 'Add clean merge file']);
+  const cleanMergeSha = git(['rev-parse', 'HEAD']);
+  git(['checkout', '-q', mergeBranch]);
+
+  await window.locator('#tabChat').click();
+  await window.locator('[data-action="refresh"]').click();
+  await window.waitForFunction(() => document.querySelector('#chatHistoryList [data-commit-message="Current branch change"]') !== null, null, { timeout: 20_000 });
+
+  const conflictMergeRow = window.locator('#chatHistoryList [data-commit-message="Merge branch change"]');
+  await conflictMergeRow.click({ button: 'right' });
+  await window.waitForSelector('#commitMenu:not([hidden])', { timeout: 5_000 });
+  const mergeMenuLabel = await window.locator('#commitMenu [data-commit-action="merge"] .context-menu-label').innerText();
+  if (mergeMenuLabel !== `Merge into ${mergeBranch}`) {
+    throw new Error(`Merge action is labelled “${mergeMenuLabel}” instead of “Merge into ${mergeBranch}”.`);
+  }
+  await window.locator('[data-commit-action="merge"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Merge conflicts in 1 file')), null, { timeout: 20_000 });
+  await window.waitForSelector('#chatChanges [data-chat-file="README.md"] .status-badge.status-U', { timeout: 15_000 });
+  if (await window.locator('#chatSideHead .chat-merge-bar').count() !== 1) {
+    throw new Error('The merge conflict banner is missing from the Changed File Tree.');
+  }
+  const mergeBannerText = (await window.locator('#chatSideHead .chat-merge-bar').innerText()).toLowerCase();
+  if (!mergeBannerText.includes('merge in progress') || !mergeBannerText.includes('abort merge')) {
+    throw new Error(`The merge banner is missing its explanation or Abort action: “${mergeBannerText}”.`);
+  }
+  await window.waitForSelector('#chatDetail .text-code', { timeout: 15_000 });
+  const conflictPreview = await window.locator('#chatDetail .text-code').innerText();
+  if (!conflictPreview.includes('<<<<<<<')) {
+    throw new Error('The conflicted file preview does not show the conflict markers.');
+  }
+
+  await window.locator('#chatSideHead [data-action="abort-merge"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Merge aborted')), null, { timeout: 20_000 });
+  await window.waitForFunction(() => document.querySelector('#chatSideHead .chat-merge-bar') === null, null, { timeout: 10_000 });
+  let leftoverMergeHead = '';
+  try {
+    leftoverMergeHead = git(['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
+  } catch {
+    /* expected: no merge in progress */
+  }
+  if (leftoverMergeHead) throw new Error('Abort merge left MERGE_HEAD in place.');
+  const readmeAfterAbort = await fs.readFile(path.join(repoDir, 'README.md'), 'utf8');
+  if (readmeAfterAbort.includes('<<<<<<<')) throw new Error('Abort merge left conflict markers in README.md.');
+
+  await window.locator('[data-action="refresh"]').click();
+  await window.waitForFunction(() => document.querySelector('#chatHistoryList [data-commit-message="Add clean merge file"]') !== null, null, { timeout: 20_000 });
+  const cleanMergeRow = window.locator('#chatHistoryList [data-commit-message="Add clean merge file"]');
+  await cleanMergeRow.click({ button: 'right' });
+  await window.waitForSelector('#commitMenu:not([hidden])', { timeout: 5_000 });
+  await window.locator('[data-commit-action="merge"]').click();
+  await window.waitForFunction((expected) => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes(expected)), `Merged ${cleanMergeSha.slice(0, 7)} into ${mergeBranch}`, { timeout: 20_000 });
+  if (git(['rev-parse', mergeBranch]) !== cleanMergeSha) {
+    throw new Error('The clean merge did not fast-forward the current branch to the selected commit.');
+  }
+  if (!(await fs.readFile(path.join(repoDir, 'docs', 'merge-clean.txt'), 'utf8')).includes('Clean merge file.')) {
+    throw new Error('The clean merge did not bring the merged file into the working tree.');
+  }
+  if (await window.locator('#chatSideHead .chat-merge-bar').count() !== 0) {
+    throw new Error('The merge banner is still visible after a clean merge.');
+  }
+
   if (pageErrors.length) throw new Error(`Renderer error: ${pageErrors.join(' | ')}`);
 
   passed = true;
@@ -933,8 +1146,8 @@ try {
   console.log('  project remove: confirm-gated per item');
   console.log(`  preview: ${previewText.split('\n')[0]}`);
   console.log(`  worktrees: ${worktreeCount} linked`);
-  console.log(`  remotes: ${remoteCount} configured`);
-  console.log(`  branches: ${branchCount} listed, modal create + remote switch verified`);
+  console.log(`  remotes: ${remoteCount} configured, add dialog + validation verified`);
+  console.log(`  branches: ${branchCount} listed, modal create + remote switch + push/remove verified`);
   console.log(`  tags: ${tagCount} listed, multi/single/no-remote push + remove verified`);
   console.log(`  stashes: ${stashCount} listed + 1 summary stash`);
   console.log(`  lfs: ${lfsFileCount} LFS / ${largeFileCount} large`);
@@ -947,6 +1160,7 @@ try {
   console.log('  commit preview: changed files, snapshot content, and diff verified');
   console.log('  history worktree node: dirty-only, selection and switching verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
+  console.log('  merge: clean fast-forward + conflict banner/abort verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
   console.log('  pi refresh: post-task repository refresh verified');
   console.log('  composer: ArrowUp/ArrowDown message history verified');

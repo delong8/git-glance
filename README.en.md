@@ -68,14 +68,14 @@ Quick links:
   - Deleted files: preview from the HEAD revision.
   - Binary files: a clear fallback instead of garbled content.
 - **Worktrees tab** listing every linked worktree for the repository, with branch, HEAD, path, main/current/locked/prunable badges, filtering, and open/reveal/copy actions.
-- **Remote tab** listing every configured remote with fetch and push URLs, the default branch, remote-tracking branches, filtering, per-remote fetch, and copy/open actions.
-- **Branches tab** listing local and remote-tracking branches with current/remote/gone badges, upstream and ahead/behind state, latest commit details, filtering, and checkout/copy actions, plus a summary-header branch picker for switching or creating branches from any branch.
+- **Remote tab** listing every configured remote with fetch and push URLs, the default branch, remote-tracking branches, filtering, per-remote fetch, copy/open actions, and a **New** button that adds a remote by name and URL.
+- **Branches tab** listing local and remote-tracking branches with current/remote/gone badges, upstream and ahead/behind state, latest commit details, filtering, and checkout/push/remove/copy actions (with a multi-remote picker and remote-branch creation on push), plus a summary-header branch picker for switching or creating branches from any branch.
 - **Tags tab** listing lightweight and annotated tags with type/HEAD badges, annotations, taggers, target commit details, filtering, and checkout/copy actions.
 - **Stash tab** listing stashed work with branch, message, base commit, file stats, filtering, and apply/pop/drop/copy actions; the summary Stash button saves tracked and untracked changes.
 - **LFS tab** with a two-column audit: LFS-tracked files on the left and non-LFS files over 5 MB on the right, with sizes, OIDs, pointer/tracking badges, filtering, and open/reveal/copy actions.
 - **Submodules tab** listing each submodule with URL, expected/checked-out commits, branch, initialization/modified/dirty status, filtering, and update/open/reveal/copy actions.
 - **Statistics tab** with commit, contributor, file, language, activity, repository, and working-tree metrics plus a **Download** action that writes a self-contained HTML report.
-- **AI Chat tab** backed by the Pi agent, with a three-column workspace: an all-refs commit history graph on the left that loads the newest 80 commits first and pages older commits in as you scroll, a changed-file tree above the chat in the middle, and a preview pane on the right that opens when a changed file is selected. The preview has a hide button, so the tree and chat can use the full width. Click a commit to switch the middle column to the files it changed and preview their committed contents. Right-clicking a commit offers New Branch, New Tag, Cherry Pick, Revert, Reset (Soft/Mixed/Hard), Squash into parent, and Copy SHA actions. Streaming responses, tool activity (including Git and shell commands), stop/new-chat controls, ↑/↓ recall of sent messages when the caret is at the end of the composer, and per-repository conversations are included.
+- **AI Chat tab** backed by the Pi agent, with a three-column workspace: an all-refs commit history graph on the left that loads the newest 80 commits first and pages older commits in as you scroll, a changed-file tree above the chat in the middle, and a preview pane on the right that opens when a changed file is selected. The preview has a hide button, so the tree and chat can use the full width. Click a commit to switch the middle column to the files it changed and preview their committed contents. Right-clicking a commit offers New Branch, New Tag, Cherry Pick, Revert, Merge into the current branch (conflicts stay in the working tree with an abort banner), Reset (Soft/Mixed/Hard), Squash into parent, and Copy SHA actions. Streaming responses, tool activity (including Git and shell commands), stop/new-chat controls, ↑/↓ recall of sent messages when the caret is at the end of the composer, and per-repository conversations are included.
 - **Git settings** for identity, default branch, editor, pull strategy, GPG signing, pruning, and app-level auto-fetch behavior.
 - **Prompts** configuration for the Pi agent: a system prompt appended to GitGlance's built-in assistant instructions, plus up to eight custom user prompts, each with a short chip title and the full text sent on click, shown above the chat composer.
 - **About dialog** from the info button beside the sidebar wordmark, with the release tag (the same `YYMMDD.shortSHA` stamp used in installer filenames), MIT license, runtime stack, Pi assistant note, and repository/release links.
@@ -206,7 +206,9 @@ The Chat tab keeps one Pi RPC process per repository. Each prompt includes:
 
 The Chat left column shows the commit graph across local, remote-tracking, and
 tagged refs. Right-click a commit to create a branch or tag, cherry-pick,
-revert, reset, squash it into its parent, or copy its SHA. Click a commit to
+revert, merge it into the current branch, reset, squash it into its parent, or
+copy its SHA. A merge that conflicts stays in progress so the conflicted files
+can be resolved and committed or the merge can be aborted. Click a commit to
 browse the files it changed in the middle column and preview their committed
 contents on the right.
 
@@ -222,13 +224,13 @@ GitGlance runs `git` directly in the repository working directory with `LC_ALL=C
 - commit the staged changes;
 - stash tracked and untracked changes;
 - switch branches and create a local branch from any local or remote branch;
-- create branches and lightweight tags at any commit, cherry-pick, revert, reset (soft/mixed/hard), and squash a commit into its parent from the Chat history menu;
+- create branches and lightweight tags at any commit, cherry-pick, revert, merge a commit into the current branch (with conflict handling), reset (soft/mixed/hard), and squash a commit into its parent from the Chat history menu;
 - fetch (optionally all remotes and with pruning), pull with merge/rebase/ff-only, and push;
 - read diffs, status with rename and symlink information, history, remotes, and upstream tracking state.
 
 Authentication is delegated to your existing Git credential helper or SSH agent. Because terminal prompts are disabled, an operation that needs interactive credentials fails visibly instead of hanging.
 
-Branch switching and creation are supported, including local tracking branches for remote-only refs. The Chat history menu exposes cherry-pick, revert, reset, and squash; cherry-pick, revert, and squash abort on conflict. There is no merge-conflict editor or general interactive-rebase UI.
+Branch switching and creation are supported, including local tracking branches for remote-only refs. The Chat history menu exposes cherry-pick, revert, merge, reset, and squash; cherry-pick, revert, and squash abort on conflict, while a conflicting merge stays in the working tree with an Abort action. There is no built-in conflict editor or general interactive-rebase UI.
 
 ## Settings and local data
 
@@ -307,7 +309,7 @@ npm run typecheck
 npm run smoke
 ```
 
-`npm run typecheck` runs the strict renderer and Electron TypeScript projects. The smoke test builds both, creates a temporary Git repository with a linked worktree, a remote, local/remote branches, lightweight/annotated tags, a stash, LFS-tracked plus large files, and a submodule, along with an Electron profile; it launches GitGlance and checks that the project list, README preview, all ten repository tabs, statistics cards, the worktree, remote, branch, tag, stash, LFS, and submodule filters, the summary Stash action, branch creation/switching through the branch picker, and the Chat history right-click actions. It does not touch your real configuration or repositories.
+`npm run typecheck` runs the strict renderer and Electron TypeScript projects. The smoke test builds both, creates a temporary Git repository with a linked worktree, a remote, local/remote branches, lightweight/annotated tags, a stash, LFS-tracked plus large files, and a submodule, along with an Electron profile; it launches GitGlance and checks that the project list, README preview, all ten repository tabs, statistics cards, the worktree, remote, branch, tag, stash, LFS, and submodule filters, the add-remote dialog, the summary Stash action, branch creation/switching through the branch picker, and the Chat history right-click actions. It does not touch your real configuration or repositories.
 
 To inspect the packaged rather than source app:
 

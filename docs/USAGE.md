@@ -267,15 +267,19 @@ read from `git remote -v` and `refs/remotes`:
 - a **Fetch** action per remote, which runs `git fetch <remote> --prune` using
   your pruning setting and refreshes ahead/behind counts;
 - copy and open actions for the remote URL. **Open** is shown only for
-  `http(s)` URLs; SSH remotes can be copied instead.
+  `http(s)` URLs; SSH remotes can be copied instead;
+- a **New** action in the header that opens an **Add remote** dialog for a
+  name and URL, then runs `git remote add`. The dialog defaults the name to
+  `origin` when the repository has no remotes, requires both fields, and keeps
+  duplicate or invalid names visible with the Git error as a toast.
 
 The filter above the list searches remote names, URLs, and tracking branch
 names. The refresh button re-reads the remote configuration without reloading
 the repository.
 
-Adding, renaming, and removing remotes remain terminal operations. Use
-`git remote add`, `git remote rename`, and `git remote remove`; GitGlance
-picks up the change on refresh.
+Renaming and removing remotes remain terminal operations. Use
+`git remote rename` and `git remote remove`; GitGlance picks up the change on
+refresh.
 
 ## Branches
 
@@ -293,11 +297,13 @@ latest commit, then remote-tracking branches. The filter searches branch names,
 upstreams, authors, and commit subjects. The refresh button re-reads refs
 without reloading the repository.
 
-Each row has two actions:
+Each row has four actions:
 
 | Action | Behavior |
 | --- | --- |
 | **Checkout** | Runs `git switch` for a local branch. For a remote-tracking branch, switches to the matching local branch or creates it with `--track`. Disabled for the current branch. |
+| **Push** | Pushes a local branch to its remote and creates it there under the same name when the remote branch does not exist yet; the first successful push also sets upstream tracking when the branch had none. With one remote the push runs immediately; with several, a dialog lists the remotes with all checked by default. Disabled for remote-tracking rows and when no remote is configured. |
+| **Remove** | Force-deletes a non-current local branch (`git branch -D`) after confirmation. Disabled for the current branch and for remote-tracking rows. |
 | **Copy** | Copies the branch name to the clipboard. |
 
 The **Branch** button in the summary header opens the branch picker without
@@ -308,9 +314,10 @@ enter a name under **New branch from** and choose **Create & switch**; this runs
 up upstream tracking. Each row has a **Switch** action: remote-only branches are
 checked out as a new local tracking branch. Press `Esc` to close the picker.
 
-Checkout is refused by Git when uncommitted changes would be overwritten; the
-error appears as a toast. Renaming and deleting branches remain terminal
-operations (`git branch -m`, `git branch -d`).
+Checkout and branch removal are refused by Git when uncommitted changes would
+be overwritten or the branch is checked out in another worktree; the error
+appears as a toast. Renaming branches remains a terminal operation
+(`git branch -m`).
 
 ## Tags
 
@@ -560,6 +567,7 @@ Right-click any commit in the **History** column for a grouped menu:
 | **New Branch** / **New Tag** | Create a local branch or lightweight tag at that commit; a modal asks for the name. The branch is not checked out. |
 | **Cherry Pick Commit** | Apply the commit to the current branch with `git cherry-pick`. Merge commits use their first parent; commits already in the current branch report that they are already present. |
 | **Revert Commit** | Create a revert commit with `git revert --no-edit`. Merge commits use their first parent. |
+| **Merge into <branch>** | Merge the commit into the checked-out branch with `git merge --no-edit`. Disabled on a detached HEAD. When the merge conflicts, Git stays in the merge state: the conflicted files appear in the **Changed File Tree** with a `U` badge, a merge banner explains the next step, and **Abort merge** restores the previous state. Resolve and stage the files, then commit from the File tree tab to finish the merge. |
 | **Reset <branch> to here** | Choose **Soft**, **Mixed**, or **Hard**. Hard reset discards uncommitted index and working-tree changes. |
 | **Squash into parent** | Rewrite history with an interactive rebase to combine the commit into its parent. Disabled for the root commit; merge commits and commits outside the current branch are rejected. |
 | **Copy Commit SHA** | Copy the full commit hash. |
@@ -567,7 +575,9 @@ Right-click any commit in the **History** column for a grouped menu:
 The menu is grouped into Create, Apply, Rewrite, and Copy sections. Reset and
 squash rewrite history. Cherry-pick, revert, and squash abort and restore the
 previous state if Git reports a conflict, so resolve complex histories in a
-terminal.
+terminal. A conflicting **Merge into <branch>** is different: it stays in
+progress so the conflicts can be resolved and committed in GitGlance, or
+aborted from the merge banner.
 
 Prompts and file excerpts are sent to the model endpoint you configure. Git
 operations and previews stay local.
@@ -727,10 +737,10 @@ Environment variables:
 
 ## Limitations
 
-- No merge-conflict editor or general interactive-rebase UI. Cherry-pick,
-  revert, reset, and squash are available from the Chat history menu; conflicting
-  cherry-pick, revert, or squash operations abort so you can resolve them in a
-  terminal.
+- No built-in merge-conflict editor. **Merge into <branch>** leaves conflicts
+  in the working tree so they can be resolved in an external editor and
+  committed from the File tree tab, or aborted from the merge banner.
+  Cherry-pick, revert, and squash still abort on conflict.
 - Staging is per file; there is no hunk-level staging.
 - Interactive credential prompts are disabled by design.
 - Office previews depend on LibreOffice and may not reproduce complex layouts.

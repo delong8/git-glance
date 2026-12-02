@@ -16,6 +16,7 @@ import type {
   GitLargeFile,
   GitLfsFile,
   GitLfsReport,
+  GitMergeResult,
   GitRemote,
   GitRemoteInfo,
   GitStatusCode,
@@ -515,6 +516,48 @@ export async function revertCommit(repoPath: string, commitSha: string): Promise
     await runGit(repoPath, ['revert', '--abort'], { allowFailure: true });
     throw error;
   }
+}
+
+async function mergeHead(repoPath: string): Promise<string | null> {
+  const result = await runGit(repoPath, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { allowFailure: true });
+  return result.failed ? null : result.stdout.trim() || null;
+}
+
+async function unmergedPaths(repoPath: string): Promise<string[]> {
+  const result = await runGit(repoPath, ['diff', '--name-only', '--diff-filter=U'], { allowFailure: true });
+  if (result.failed) return [];
+  return [...new Set(result.stdout.split('\n').map((line) => line.trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Merge one commit into the current branch. On conflicts the merge is left in
+ * progress so the renderer can show the conflicted files and the user can
+ * resolve or abort it; other failures are thrown.
+ */
+export async function mergeCommit(repoPath: string, commitSha: string): Promise<GitMergeResult> {
+  const sha = await resolveCommit(repoPath, commitSha);
+  const branchResult = await runGit(repoPath, ['branch', '--show-current'], { allowFailure: true });
+  const branch = branchResult.failed ? '' : branchResult.stdout.trim();
+  if (!branch) throw new Error('Cannot merge into a detached HEAD');
+  const result = await runGit(repoPath, ['merge', '--no-edit', sha], {
+    timeout: 180_000,
+    allowFailure: true
+  });
+  const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+  if (!result.failed) return { merged: true, conflicts: [], output };
+  if (await mergeHead(repoPath)) {
+    return { merged: false, conflicts: await unmergedPaths(repoPath), output };
+  }
+  throw new Error(output || 'Git merge failed');
+}
+
+export async function abortMerge(repoPath: string): Promise<string> {
+  if (!(await mergeHead(repoPath))) throw new Error('No merge is in progress');
+  const result = await runGit(repoPath, ['merge', '--abort'], { timeout: 60_000, allowFailure: true });
+  const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+  if (result.failed) throw new Error(output || 'Git merge abort failed');
+  return output;
 }
 
 const RESET_MODES: readonly ResetMode[] = ['soft', 'mixed', 'hard'];
@@ -1446,8 +1489,10 @@ export async function getStatusFiles(repoPath: string): Promise<GitStatusFile[]>
     const indexStatus = xy[0] || ' ';
     const worktreeStatus = xy[1] || ' ';
     const untracked = indexStatus === '?' && worktreeStatus === '?';
-    const staged = !untracked && indexStatus !== ' ' && indexStatus !== '!' && indexStatus !== '?';
     const status = normalizeStatusCode(indexStatus, worktreeStatus);
+    // Unmerged paths live in the index but are not resolved yet; keep them
+    // unstaged so the stage control runs `git add` instead of unstaging them.
+    const staged = status !== 'U' && !untracked && indexStatus !== ' ' && indexStatus !== '!' && indexStatus !== '?';
     let stats: DiffStat | undefined = staged ? stagedStats.get(filePath) : unstagedStats.get(filePath);
     if (untracked) {
       stats = await countUntrackedStats(path.join(repoPath, filePath));
@@ -1726,12 +1771,13 @@ export async function getSnapshot(
   { historyLimit = HISTORY_PAGE_SIZE }: { historyLimit?: number } = {}
 ): Promise<RepoSnapshot> {
   const root = await normalizeRepo(inputPath);
-  const [branchInfo, files, tree, history, historyTotal] = await Promise.all([
+  const [branchInfo, files, tree, history, historyTotal, merging] = await Promise.all([
     getBranchInfo(root),
     getStatusFiles(root),
     getTree(root),
     getHistory(root, historyLimit, true),
-    getHistoryTotal(root, true)
+    getHistoryTotal(root, true),
+    mergeHead(root)
   ]);
   return {
     path: root,
@@ -1749,7 +1795,8 @@ export async function getSnapshot(
     treeTotal: tree.total,
     treeTruncated: tree.truncated,
     history,
-    historyTotal
+    historyTotal,
+    mergeInProgress: merging !== null
   };
 }
 

@@ -330,6 +330,8 @@ export interface RepoSnapshot {
   treeTruncated: boolean;
   history: GitCommit[];
   historyTotal: number;
+  /** True while a merge stopped with conflicts (MERGE_HEAD exists). */
+  mergeInProgress: boolean;
 }
 
 export interface FileDiff {
@@ -341,6 +343,13 @@ export interface FileDiff {
 export interface CommitResult {
   output: string;
   sha: string | null;
+}
+
+/** Outcome of merging one commit. Conflicts leave the merge in progress. */
+export interface GitMergeResult {
+  merged: boolean;
+  conflicts: string[];
+  output: string;
 }
 
 export type PullStrategy = 'merge' | 'rebase' | 'ff-only';

@@ -20,6 +20,7 @@ import type {
   GitCheckoutResult,
   GitCommit,
   GitLfsReport,
+  GitMergeResult,
   GitRemote,
   GitRemoteInfo,
   GitStashInfo,
@@ -492,6 +493,16 @@ function registerIpc(): void {
   ipcMain.handle('git:revert-commit', wrapHandler(async (repoPath: unknown, commitSha: unknown): Promise<string> => {
     const known = assertKnownRepo(repoPath);
     return git.revertCommit(known, String(commitSha || ''));
+  }));
+
+  ipcMain.handle('git:merge-commit', wrapHandler(async (repoPath: unknown, commitSha: unknown): Promise<GitMergeResult> => {
+    const known = assertKnownRepo(repoPath);
+    return git.mergeCommit(known, String(commitSha || ''));
+  }));
+
+  ipcMain.handle('git:abort-merge', wrapHandler(async (repoPath: unknown): Promise<string> => {
+    const known = assertKnownRepo(repoPath);
+    return git.abortMerge(known);
   }));
 
   ipcMain.handle('git:reset-to', wrapHandler(async (repoPath: unknown, commitSha: unknown, mode: unknown): Promise<string> => {

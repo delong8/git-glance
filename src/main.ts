@@ -4706,12 +4706,14 @@ function openCommitMenu(row: HTMLElement, x: number, y: number): void {
   row.classList.add('is-context-target');
   const menu = $('#commitMenu');
   if (!menu) return;
+  const mergeDisabled = state.repo?.detached ? ' disabled title="Switch to a branch to merge"' : '';
   menu.innerHTML = `
     <button class="context-menu-item" data-commit-action="new-branch">${icon('branch')}<span class="context-menu-label">New Branch</span></button>
     <button class="context-menu-item" data-commit-action="new-tag">${icon('tag')}<span class="context-menu-label">New Tag</span></button>
     <div class="context-menu-sep"></div>
     <button class="context-menu-item" data-commit-action="cherry-pick">${icon('git-commit')}<span class="context-menu-label">Cherry Pick Commit</span></button>
     <button class="context-menu-item" data-commit-action="revert">${icon('refresh')}<span class="context-menu-label">Revert Commit</span></button>
+    <button class="context-menu-item" data-commit-action="merge"${mergeDisabled}>${icon('git-merge')}<span class="context-menu-label">Merge into ${esc(commit.branch)}</span></button>
     <div class="context-menu-sep"></div>
     <button class="context-menu-item is-danger" data-commit-action="reset">${icon('alert')}<span class="context-menu-label">Reset ${esc(commit.branch)} to here</span></button>
     <button class="context-menu-item" data-commit-action="squash"${commit.root ? ' disabled title="The root commit has no parent"' : ''}>${icon('git-merge')}<span class="context-menu-label">Squash into parent</span></button>
@@ -4867,8 +4869,12 @@ async function confirmCommitAction(): Promise<void> {
   if (ok) closeCommitActionModal();
 }
 
-async function runCommitHistoryAction(action: 'cherry-pick' | 'revert' | 'squash', commit: CommitContext): Promise<void> {
+async function runCommitHistoryAction(action: 'cherry-pick' | 'revert' | 'squash' | 'merge', commit: CommitContext): Promise<void> {
   if (!state.repo) return;
+  if (action === 'merge') {
+    await mergeCommitIntoBranch(commit);
+    return;
+  }
   if (action === 'squash') {
     const confirmed = window.confirm(isChinese()
       ? '将此提交压缩到父提交？这会重写历史。'
@@ -4889,6 +4895,65 @@ async function runCommitHistoryAction(action: 'cherry-pick' | 'revert' | 'squash
   );
 }
 
+async function mergeCommitIntoBranch(commit: CommitContext): Promise<void> {
+  if (!state.repo || state.busyAction) return;
+  const repo = state.repo;
+  const branch = repo.branch;
+  state.busyAction = 'commit';
+  renderSummary();
+  try {
+    const result = await api.mergeCommit(repo.path, commit.sha);
+    if (state.repo?.path !== repo.path) return;
+    await refreshRepo({ silent: true });
+    await refreshSummaries();
+    if (!state.repo || state.repo.path !== repo.path) return;
+    exitChatCommitMode();
+    if (result.merged) {
+      toast(`Merged ${commit.short} into ${branch}`, 'success');
+      return;
+    }
+    const firstConflict = result.conflicts.find((file) => state.repo?.files.some((entry) => entry.path === file));
+    if (firstConflict) {
+      state.chatSelectedFile = firstConflict;
+      state.chatPaneMode = 'preview';
+      state.chatPreviewOpen = true;
+      for (const folder of ancestorsOf(firstConflict)) state.chatTreeCollapsed.delete(folder);
+      renderChatSide();
+    }
+    toast(result.conflicts.length
+      ? `Merge conflicts in ${plural(result.conflicts.length, 'file')} — resolve them and commit, or abort`
+      : 'Merge stopped — resolve and commit, or abort', 'warn');
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  } finally {
+    if (state.busyAction === 'commit') state.busyAction = null;
+    renderSummary();
+  }
+}
+
+async function abortMergeAction(): Promise<void> {
+  if (!state.repo || state.busyAction) return;
+  const confirmed = window.confirm(isChinese()
+    ? '中止合并并丢弃冲突解决结果？'
+    : 'Abort the merge and discard conflict resolutions?');
+  if (!confirmed) return;
+  const repo = state.repo;
+  state.busyAction = 'commit';
+  renderSummary();
+  try {
+    await api.abortMerge(repo.path);
+    if (state.repo?.path !== repo.path) return;
+    await refreshRepo({ silent: true });
+    await refreshSummaries();
+    toast(isChinese() ? '已中止合并' : 'Merge aborted', 'success');
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  } finally {
+    if (state.busyAction === 'commit') state.busyAction = null;
+    renderSummary();
+  }
+}
+
 function renderChatSide(): void {
   if (!state.repo) return;
   if (state.chatCommitSha) {
@@ -4906,6 +4971,21 @@ function renderChatSide(): void {
   panel?.classList.toggle('is-preview-closed', !state.chatPreviewOpen);
   const previousScroll = changes.scrollTop;
   const pct = files.length ? Math.round((staged / files.length) * 100) : 0;
+  const conflictCount = repo.mergeInProgress ? files.filter((file) => file.status === 'U').length : 0;
+  const mergeBar = repo.mergeInProgress
+    ? `<div class="chat-merge-bar">
+      <div class="chat-merge-copy">
+        <span class="chat-merge-title">${icon('alert')}Merge in progress</span>
+        <span class="chat-merge-note">${conflictCount
+          ? 'Resolve the conflicted files, stage them, then commit to finish the merge.'
+          : 'All conflicts are staged. Commit to finish the merge.'}</span>
+      </div>
+      <div class="chat-merge-actions">
+        <button class="chat-merge-open" data-action="open-merge-files">${icon('folder')}Open File tree</button>
+        <button class="chat-merge-abort" data-action="abort-merge">Abort merge</button>
+      </div>
+    </div>`
+    : '';
 
   head.innerHTML = `<div class="csh-row">
     <div class="csh-title">${icon('folder')}<span class="eyebrow">Changed File Tree</span><span class="csh-count">${files.length}</span></div>
@@ -4914,7 +4994,8 @@ function renderChatSide(): void {
     </div>
   </div>
   <div class="csh-meta"><span class="g-dot staged"></span>${staged} staged<span class="g-dot unstaged"></span>${files.length - staged} unstaged</div>
-  <div class="chat-stage-bar"><i style="width:${pct}%"></i></div>`;
+  <div class="chat-stage-bar"><i style="width:${pct}%"></i></div>
+  ${mergeBar}`;
 
   side.classList.toggle('is-empty', files.length === 0);
   if (!files.length) {
@@ -6367,7 +6448,7 @@ function bindStaticEvents(): void {
       copyText(commit.sha, `Copied ${commit.short} to clipboard`);
     } else if (action === 'new-branch' || action === 'new-tag' || action === 'reset') {
       openCommitActionModal(action === 'new-branch' ? 'branch' : action === 'new-tag' ? 'tag' : 'reset', commit);
-    } else if (action === 'cherry-pick' || action === 'revert' || action === 'squash') {
+    } else if (action === 'cherry-pick' || action === 'revert' || action === 'squash' || action === 'merge') {
       void runCommitHistoryAction(action, commit);
     }
   });
@@ -6832,6 +6913,17 @@ function bindStaticEvents(): void {
     } else if (action === 'open-settings') openSettings();
     else if (action === 'open-worktree') openWorktreeFromChat();
     else if (action === 'show-worktree') exitChatCommitMode();
+    else if (action === 'abort-merge') void abortMergeAction();
+    else if (action === 'open-merge-files') {
+      if (!state.repo) return;
+      const conflict = state.repo.files.find((file) => file.status === 'U');
+      if (conflict) {
+        state.selectedFile = conflict.path;
+        for (const folder of ancestorsOf(conflict.path)) state.treeExpanded.add(folder);
+      }
+      switchTab('files');
+      if (conflict) requestAnimationFrame(() => $<HTMLInputElement>('#commitMessage')?.focus());
+    }
     else if (action === 'retry-commit-files') retryChatCommit();
     else if (action === 'clear-files') {
       state.fileQuery = '';

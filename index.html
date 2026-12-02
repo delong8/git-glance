@@ -1206,6 +1206,7 @@ kbd {
 .status-A { color: var(--green); background: var(--green-soft); }
 .status-D { color: var(--red); background: var(--red-soft); }
 .status-R { color: var(--violet); background: rgba(183, 155, 255, 0.12); }
+.status-U { color: var(--red); background: var(--red-soft); }
 .file-diff { margin-left: auto; display: flex; gap: 6px; font-family: var(--mono); font-size: 9.5px; font-variant-numeric: tabular-nums; flex: none; }
 .diff-add { color: var(--diff-add-sign); }
 .diff-del { color: var(--diff-del-sign); }
@@ -3259,6 +3260,38 @@ kbd {
 .csh-meta .diff-add, .csh-meta .diff-del { flex: none; font-family: var(--mono); }
 .chat-stage-bar { height: 2px; margin-top: 8px; border-radius: 99px; overflow: hidden; background: var(--fill-strong); }
 .chat-stage-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), #b79bff); transition: width 0.2s ease; }
+.chat-merge-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 8px;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: 7px;
+  background: var(--red-soft);
+}
+.chat-merge-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-merge-title { display: inline-flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 600; color: var(--red-text-soft); }
+.chat-merge-title .ico { width: 11px; height: 11px; }
+.chat-merge-note { font-size: 8.5px; line-height: 1.4; color: var(--text-3); }
+.chat-merge-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
+.chat-merge-open, .chat-merge-abort {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--fill);
+  color: var(--text-3);
+  font-size: 8.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chat-merge-open .ico { width: 10px; height: 10px; }
+.chat-merge-open:hover { color: var(--text-2); background: var(--fill-strong); border-color: var(--border-strong); }
+.chat-merge-abort { color: var(--red-text-soft); border-color: rgba(239, 68, 68, 0.25); background: rgba(239, 68, 68, 0.06); }
+.chat-merge-abort:hover { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.4); }
 .chat-changes {
   flex: 1;
   min-height: 0;

@@ -9,6 +9,7 @@ import type {
   GitCheckoutResult,
   GitCommit,
   GitLfsReport,
+  GitMergeResult,
   GitRemote,
   GitRemoteInfo,
   GitStashInfo,
@@ -99,6 +100,8 @@ export interface GitGlanceApi {
   createTagAt: (repoPath: string, tagName: string, commitSha: string) => Promise<string>;
   cherryPickCommit: (repoPath: string, commitSha: string) => Promise<string>;
   revertCommit: (repoPath: string, commitSha: string) => Promise<string>;
+  mergeCommit: (repoPath: string, commitSha: string) => Promise<GitMergeResult>;
+  abortMerge: (repoPath: string) => Promise<string>;
   resetToCommit: (repoPath: string, commitSha: string, mode: ResetMode) => Promise<string>;
   squashCommit: (repoPath: string, commitSha: string) => Promise<string>;
   stashChanges: (repoPath: string) => Promise<string>;

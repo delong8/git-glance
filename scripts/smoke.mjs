@@ -1119,14 +1119,15 @@ try {
   const readmeAfterAbort = await fs.readFile(path.join(repoDir, 'README.md'), 'utf8');
   if (readmeAfterAbort.includes('<<<<<<<')) throw new Error('Abort merge left conflict markers in README.md.');
 
-  await window.locator('[data-action="refresh"]').click();
+  // The clean-merge commit is already in the list from the conflict test’s
+  // refresh; refreshing again here could overlap the merge click.
   await window.waitForFunction(() => document.querySelector('#chatHistoryList [data-commit-message="Add clean merge file"]') !== null, null, { timeout: 20_000 });
   const cleanMergeRow = window.locator('#chatHistoryList [data-commit-message="Add clean merge file"]');
   await cleanMergeRow.click({ button: 'right' });
   await window.waitForSelector('#commitMenu:not([hidden])', { timeout: 5_000 });
   await window.locator('[data-commit-action="merge"]').click();
   await window.waitForFunction((expected) => [...document.querySelectorAll('#toastStack .toast')]
-    .some((toast) => toast.textContent?.includes(expected)), `Merged ${cleanMergeSha.slice(0, 7)} into ${mergeBranch}`, { timeout: 20_000 });
+    .some((toast) => toast.textContent?.includes(expected)), `Merged ${cleanMergeSha.slice(0, 7)} into ${mergeBranch}`, { timeout: 20_000, polling: 100 });
   if (git(['rev-parse', mergeBranch]) !== cleanMergeSha) {
     throw new Error('The clean merge did not fast-forward the current branch to the selected commit.');
   }
@@ -1136,6 +1137,162 @@ try {
   if (await window.locator('#chatSideHead .chat-merge-bar').count() !== 0) {
     throw new Error('The merge banner is still visible after a clean merge.');
   }
+
+  // Changed-file context actions: open folder, discard, ignore, history, copy path.
+  const historyFile = path.join(repoDir, 'src', 'history.ts');
+  await fs.writeFile(historyFile, 'export const version = 1;\nexport const stable = true;\n');
+  git(['add', 'src/history.ts']);
+  git(['commit', '-m', 'Add history file']);
+  await fs.writeFile(historyFile, 'export const version = 2;\nexport const stable = true;\n');
+  git(['add', 'src/history.ts']);
+  git(['commit', '-m', 'Update history file']);
+  git(['mv', 'src/history.ts', 'src/history-renamed.ts']);
+  git(['commit', '-m', 'Rename history file']);
+  await fs.appendFile(path.join(repoDir, 'src', 'history-renamed.ts'), 'export const dirty = true;\n');
+
+  await window.locator('[data-action="refresh"]').click();
+  await window.waitForSelector('#chatChanges [data-chat-file="src/history-renamed.ts"]', { timeout: 20_000 });
+  const historyTreeRow = window.locator('#chatChanges [data-chat-file="src/history-renamed.ts"]');
+
+  await historyTreeRow.click({ button: 'right' });
+  await window.waitForSelector('#fileMenu:not([hidden])', { timeout: 5_000 });
+  const fileMenuItems = await window.locator('#fileMenu .context-menu-item').allInnerTexts();
+  const expectedFileMenu = ['Open Folder', 'Discard', 'Ignore', 'History', 'Copy path'];
+  if (JSON.stringify(fileMenuItems) !== JSON.stringify(expectedFileMenu)) {
+    throw new Error(`Changed-file menu has unexpected entries: ${JSON.stringify(fileMenuItems)}`);
+  }
+  if (await window.locator('#fileMenu [data-file-action="discard"]').isDisabled()) {
+    throw new Error('Discard is disabled for a working-tree file.');
+  }
+
+  await window.locator('#fileMenu [data-file-action="copy-path"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Path copied to clipboard')), null, { timeout: 5_000, polling: 100 });
+  const copiedFilePath = await app.evaluate(({ clipboard }) => clipboard.readText());
+  const expectedFilePath = path.join(await fs.realpath(repoDir), 'src', 'history-renamed.ts');
+  if (copiedFilePath !== expectedFilePath) {
+    throw new Error(`Copy path copied “${copiedFilePath}” instead of “${expectedFilePath}”.`);
+  }
+
+  // Folder rows get the three folder-safe actions.
+  const srcFolderRow = window.locator('#chatChanges [data-chat-folder="src"]');
+  await srcFolderRow.click({ button: 'right' });
+  await window.waitForSelector('#fileMenu:not([hidden])', { timeout: 5_000 });
+  const folderMenuItems = await window.locator('#fileMenu .context-menu-item').allInnerTexts();
+  if (JSON.stringify(folderMenuItems) !== JSON.stringify(['Open Folder', 'Discard', 'Copy path'])) {
+    throw new Error(`Changed-folder menu has unexpected entries: ${JSON.stringify(folderMenuItems)}`);
+  }
+  await window.locator('#fileMenu [data-file-action="copy-path"]').click();
+  const expectedFolderPath = path.join(await fs.realpath(repoDir), 'src');
+  let copiedFolderPath = '';
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    copiedFolderPath = await app.evaluate(({ clipboard }) => clipboard.readText());
+    if (copiedFolderPath === expectedFolderPath) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (copiedFolderPath !== expectedFolderPath) {
+    throw new Error(`Folder Copy path copied “${copiedFolderPath}” instead of “${expectedFolderPath}”.`);
+  }
+
+  await historyTreeRow.click({ button: 'right' });
+  await window.locator('#fileMenu [data-file-action="history"]').click();
+  await window.waitForSelector('#fileHistoryBackdrop.is-open', { timeout: 5_000 });
+  await window.waitForFunction(() => document.querySelectorAll('#fileHistoryList .fh-commit').length === 3, null, { timeout: 20_000 });
+  const historySubjects = await window.locator('#fileHistoryList .fh-commit-subject').allInnerTexts();
+  if (historySubjects[0] !== 'Rename history file' || historySubjects[2] !== 'Add history file') {
+    throw new Error(`File history subjects are wrong: ${JSON.stringify(historySubjects)}`);
+  }
+
+  await window.locator('#fileHistoryList .fh-commit', { hasText: 'Update history file' }).click();
+  await window.waitForSelector('#fileHistoryContent .diff-body .diff-line.add', { timeout: 15_000 });
+  const changedText = await window.locator('#fileHistoryContent').innerText();
+  if (!changedText.includes('version = 2') || changedText.includes('dirty')) {
+    throw new Error('The Changed tab did not show the selected commit’s diff.');
+  }
+  await window.locator('#fileHistoryBackdrop [data-fh-tab="full"]').click();
+  await window.waitForSelector('#fileHistoryContent .text-code', { timeout: 15_000 });
+  const fullAtUpdate = await window.locator('#fileHistoryContent .text-code').innerText();
+  if (!fullAtUpdate.includes('version = 2') || fullAtUpdate.includes('dirty')) {
+    throw new Error('The Full tab did not show the file content at the selected commit.');
+  }
+  await window.locator('#fileHistoryList .fh-commit', { hasText: 'Add history file' }).click();
+  await window.waitForFunction(() => document.querySelector('#fileHistoryContent .text-code')?.textContent?.includes('version = 1') || false, null, { timeout: 15_000 });
+  const fullAtAdd = await window.locator('#fileHistoryContent .text-code').innerText();
+  if (!fullAtAdd.includes('version = 1')) {
+    throw new Error('File history did not follow the rename back to the original path.');
+  }
+  await window.locator('#fileHistoryDone').click();
+  await window.waitForFunction(() => !document.querySelector('#fileHistoryBackdrop')?.classList.contains('is-open'), null, { timeout: 5_000 });
+
+  await historyTreeRow.click({ button: 'right' });
+  await window.locator('#fileMenu [data-file-action="ignore"]').click();
+  await window.waitForSelector('#ignoreBackdrop.is-open', { timeout: 5_000 });
+  const ignoreOptions = await window.locator('#ignoreChoices .ignore-choice-pattern').allInnerTexts();
+  if (JSON.stringify(ignoreOptions) !== JSON.stringify(['src/history-renamed.ts', '*.ts'])) {
+    throw new Error(`Ignore dialog offers unexpected patterns: ${JSON.stringify(ignoreOptions)}`);
+  }
+  await window.locator('#ignoreChoices [data-ignore-pattern="*.ts"]').click();
+  await window.locator('#ignoreConfirm').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Added *.ts to .gitignore')), null, { timeout: 20_000, polling: 100 });
+  const ignoreContents = await fs.readFile(path.join(repoDir, '.gitignore'), 'utf8');
+  if (!ignoreContents.split(/\r?\n/).includes('*.ts')) {
+    throw new Error(`.gitignore does not contain the chosen pattern: ${JSON.stringify(ignoreContents)}`);
+  }
+  await window.waitForFunction(() => !document.querySelector('#ignoreBackdrop')?.classList.contains('is-open'), null, { timeout: 5_000 });
+
+  await window.waitForSelector('#chatChanges [data-chat-file="src/history-renamed.ts"]', { timeout: 20_000 });
+  await historyTreeRow.click({ button: 'right' });
+  await window.locator('#fileMenu [data-file-action="discard"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Discarded changes in src/history-renamed.ts')), null, { timeout: 20_000, polling: 100 });
+  const discarded = await fs.readFile(path.join(repoDir, 'src', 'history-renamed.ts'), 'utf8');
+  if (discarded.includes('dirty')) {
+    throw new Error('Discard did not revert the working-tree change.');
+  }
+  if (!discarded.includes('version = 2')) {
+    throw new Error('Discard did not restore the file from HEAD.');
+  }
+
+  const commitModeRow = window.locator('#chatHistoryList [data-commit-message="Update history file"]');
+  await commitModeRow.click();
+  await window.waitForSelector('#chatChanges [data-chat-file="src/history.ts"]', { timeout: 20_000 });
+  await window.locator('#chatChanges [data-chat-file="src/history.ts"]').click({ button: 'right' });
+  await window.waitForSelector('#fileMenu:not([hidden])', { timeout: 5_000 });
+  if (!(await window.locator('#fileMenu [data-file-action="discard"]').isDisabled())
+    || !(await window.locator('#fileMenu [data-file-action="ignore"]').isDisabled())) {
+    throw new Error('Discard and Ignore are enabled for a past commit’s file.');
+  }
+  await window.keyboard.press('Escape');
+  await window.locator('#chatChanges [data-chat-folder="src"]').click({ button: 'right' });
+  await window.waitForSelector('#fileMenu:not([hidden])', { timeout: 5_000 });
+  const commitFolderMenu = await window.locator('#fileMenu .context-menu-item').allInnerTexts();
+  if (JSON.stringify(commitFolderMenu) !== JSON.stringify(['Open Folder', 'Discard', 'Copy path'])) {
+    throw new Error(`Changed-folder menu in commit mode has unexpected entries: ${JSON.stringify(commitFolderMenu)}`);
+  }
+  if (!(await window.locator('#fileMenu [data-file-action="discard"]').isDisabled())) {
+    throw new Error('Discard is enabled for a past commit’s folder.');
+  }
+  await window.keyboard.press('Escape');
+  await window.locator('#chatSideHead [data-action="show-worktree"]').click();
+  await window.waitForFunction(() => document.querySelector('#chatChanges [data-chat-file="src/history-renamed.ts"]') === null, null, { timeout: 20_000, polling: 100 });
+
+  // Folder discard reverts every change beneath the folder.
+  await fs.mkdir(path.join(repoDir, 'folder-probe'), { recursive: true });
+  await fs.writeFile(path.join(repoDir, 'folder-probe', 'one.txt'), 'one\n');
+  await fs.writeFile(path.join(repoDir, 'folder-probe', 'two.txt'), 'two\n');
+  await window.locator('[data-action="refresh"]').click();
+  await window.waitForSelector('#chatChanges [data-chat-folder="folder-probe"]', { timeout: 20_000 });
+  await window.locator('#chatChanges [data-chat-folder="folder-probe"]').click({ button: 'right' });
+  await window.waitForSelector('#fileMenu:not([hidden])', { timeout: 5_000 });
+  await window.locator('#fileMenu [data-file-action="discard"]').click();
+  await window.waitForFunction(() => [...document.querySelectorAll('#toastStack .toast')]
+    .some((toast) => toast.textContent?.includes('Discarded changes in folder-probe/')), null, { timeout: 20_000, polling: 100 });
+  for (const name of ['one.txt', 'two.txt']) {
+    const exists = await fs.access(path.join(repoDir, 'folder-probe', name)).then(() => true).catch(() => false);
+    if (exists) throw new Error(`Folder discard left ${name} behind.`);
+  }
+  await window.waitForFunction(() => document.querySelector('#chatChanges [data-chat-folder="folder-probe"]') === null, null, { timeout: 20_000, polling: 100 });
 
   if (pageErrors.length) throw new Error(`Renderer error: ${pageErrors.join(' | ')}`);
 
@@ -1161,6 +1318,8 @@ try {
   console.log('  history worktree node: dirty-only, selection and switching verified');
   console.log('  commit menu: branch, tag, reset and squash guard verified');
   console.log('  merge: clean fast-forward + conflict banner/abort verified');
+  console.log('  changed-file menu: files and folders — open folder, discard, ignore, history, copy path verified');
+  console.log('  file history: rename-followed commits + Changed/Full tabs verified');
   console.log('  prompts: system + titled custom chip persisted, Pi spawned with both system prompts');
   console.log('  pi refresh: post-task repository refresh verified');
   console.log('  composer: ArrowUp/ArrowDown message history verified');

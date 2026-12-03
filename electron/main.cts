@@ -19,6 +19,9 @@ import type {
   GitBranchPushResult,
   GitCheckoutResult,
   GitCommit,
+  GitDiscardTarget,
+  GitFileHistoryCommit,
+  GitIgnoreResult,
   GitLfsReport,
   GitMergeResult,
   GitRemote,
@@ -651,6 +654,29 @@ function registerIpc(): void {
     const known = assertKnownRepo(repoPath);
     return git.getCommitFiles(known, String(commitSha));
   }));
+  ipcMain.handle('repo:file-history', wrapHandler(async (repoPath: unknown, filePath: unknown): Promise<GitFileHistoryCommit[]> => {
+    const known = assertKnownRepo(repoPath);
+    return git.getFileHistory(known, String(filePath));
+  }));
+  ipcMain.handle('git:discard-files', wrapHandler(async (
+    repoPath: unknown,
+    targets: unknown
+  ): Promise<true> => {
+    const known = assertKnownRepo(repoPath);
+    const list: GitDiscardTarget[] = (Array.isArray(targets) ? targets : []).map((entry) => {
+      const record = (entry || {}) as { path?: unknown; origPath?: unknown };
+      return {
+        path: String(record.path || ''),
+        origPath: typeof record.origPath === 'string' && record.origPath ? record.origPath : null
+      };
+    }).filter((entry) => entry.path);
+    await git.discardFiles(known, list);
+    return true;
+  }));
+  ipcMain.handle('git:ignore-file', wrapHandler(async (repoPath: unknown, pattern: unknown): Promise<GitIgnoreResult> => {
+    const known = assertKnownRepo(repoPath);
+    return git.ignoreFile(known, String(pattern));
+  }));
   ipcMain.handle('git:commit-diff', wrapHandler(async (
     repoPath: unknown,
     commitSha: unknown,
@@ -691,6 +717,20 @@ function registerIpc(): void {
     const known = assertKnownRepo(repoPath);
     const absolute = git.validateRelativePath(known, String(filePath));
     shell.showItemInFolder(absolute);
+    return true;
+  }));
+  ipcMain.handle('preview:open-folder', wrapHandler(async (repoPath: unknown, filePath: unknown): Promise<true> => {
+    const known = assertKnownRepo(repoPath);
+    const absolute = git.validateRelativePath(known, String(filePath));
+    let target = path.dirname(absolute);
+    try {
+      // Folder rows open the folder itself; files open their containing folder.
+      if ((await fs.stat(absolute)).isDirectory()) target = absolute;
+    } catch {
+      /* a deleted file still opens its parent folder */
+    }
+    const result = await shell.openPath(target);
+    if (result) throw new Error(result);
     return true;
   }));
   ipcMain.handle('app:open-external', wrapHandler(async (url: string): Promise<true> => {

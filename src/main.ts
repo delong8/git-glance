@@ -22,6 +22,9 @@ import type {
   CustomPrompt,
   GitBranchInfo,
   GitCommit,
+  GitDiscardTarget,
+  GitFileHistoryCommit,
+  GitIgnoreResult,
   GitLargeFile,
   GitLfsFile,
   GitLfsReport,
@@ -4737,6 +4740,387 @@ function closeCommitMenu(): void {
   contextCommit = null;
 }
 
+/* ============================================================
+   Chat changed-file actions: open folder, discard, ignore, history
+   ============================================================ */
+interface FileMenuContext {
+  path: string;
+  origPath: string | null;
+  kind: 'file' | 'folder';
+  /** Commit rows only describe a past state; Discard and Ignore are working-tree acts. */
+  mode: 'worktree' | 'commit';
+  /** Every changed path Discard must revert; a folder includes its descendants. */
+  targets: GitDiscardTarget[];
+}
+
+let contextFile: FileMenuContext | null = null;
+
+function openFileMenu(row: HTMLElement, x: number, y: number): void {
+  const filePath = row.dataset.chatFile || '';
+  const folderPath = row.dataset.chatFolder || '';
+  const isFolder = !filePath && !!folderPath;
+  const path = folderPath || filePath;
+  if (!path || !state.repo) return;
+  const commitMode = !!state.chatCommitSha;
+  const changes = commitMode ? state.chatCommitFiles : state.repo.files;
+  const change = isFolder ? null : changes.find((file) => file.path === path) || null;
+  const targets: GitDiscardTarget[] = isFolder
+    ? changes
+      .filter((file) => file.path.startsWith(`${path}/`) || (file.origPath || '').startsWith(`${path}/`))
+      .map((file) => ({ path: file.path, origPath: file.origPath || null }))
+    : [{ path, origPath: change?.origPath || null }];
+  contextFile = {
+    path,
+    origPath: change?.origPath || null,
+    kind: isFolder ? 'folder' : 'file',
+    mode: commitMode ? 'commit' : 'worktree',
+    targets
+  };
+  $$('.tree-row.is-context-target').forEach((element) => element.classList.remove('is-context-target'));
+  row.classList.add('is-context-target');
+  const menu = $('#fileMenu');
+  if (!menu) return;
+  const disabled = commitMode ? ' disabled title="Switch to the working tree to change files"' : '';
+  menu.innerHTML = isFolder
+    ? `
+    <button class="context-menu-item" data-file-action="open-folder">${icon('folder')}<span class="context-menu-label">Open Folder</span></button>
+    <button class="context-menu-item is-danger" data-file-action="discard"${disabled}>${icon('trash')}<span class="context-menu-label">Discard</span></button>
+    <div class="context-menu-sep"></div>
+    <button class="context-menu-item" data-file-action="copy-path">${icon('copy')}<span class="context-menu-label">Copy path</span></button>`
+    : `
+    <button class="context-menu-item" data-file-action="open-folder">${icon('folder')}<span class="context-menu-label">Open Folder</span></button>
+    <button class="context-menu-item is-danger" data-file-action="discard"${disabled}>${icon('trash')}<span class="context-menu-label">Discard</span></button>
+    <button class="context-menu-item" data-file-action="ignore"${disabled}>${icon('file')}<span class="context-menu-label">Ignore</span></button>
+    <div class="context-menu-sep"></div>
+    <button class="context-menu-item" data-file-action="history">${icon('clock')}<span class="context-menu-label">History</span></button>
+    <button class="context-menu-item" data-file-action="copy-path">${icon('copy')}<span class="context-menu-label">Copy path</span></button>`;
+  menu.hidden = false;
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+}
+
+function closeFileMenu(): void {
+  const menu = $('#fileMenu');
+  if (menu) {
+    menu.hidden = true;
+    menu.innerHTML = '';
+  }
+  $$('.tree-row.is-context-target').forEach((element) => element.classList.remove('is-context-target'));
+  contextFile = null;
+}
+
+function absoluteRepoPath(repoPath: string, filePath: string): string {
+  const separator = repoPath.includes('\\') ? '\\' : '/';
+  const root = repoPath.replace(/[\\/]+$/, '');
+  return `${root}${separator}${filePath.replace(/\//g, separator)}`;
+}
+
+async function openFileFolder(file: FileMenuContext): Promise<void> {
+  if (!state.repo) return;
+  try {
+    await api.openFolder(state.repo.path, file.path);
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  }
+}
+
+async function discardFileChanges(file: FileMenuContext): Promise<void> {
+  const repo = state.repo;
+  if (!repo || file.mode !== 'worktree' || !file.targets.length) return;
+  const label = file.kind === 'folder' ? `“${file.path}/”` : `“${file.path}”`;
+  const confirmed = window.confirm(isChinese()
+    ? `丢弃${label}的更改并还原到 HEAD？\n\n未跟踪的文件会被删除，且无法恢复。`
+    : `Discard changes in ${label} and restore from HEAD?\n\nUntracked files are deleted and this cannot be undone.`);
+  if (!confirmed) return;
+  try {
+    await api.discardFiles(repo.path, file.targets);
+    if (state.repo?.path !== repo.path) return;
+    await refreshRepo({ silent: true });
+    toast(`Discarded changes in ${file.path}${file.kind === 'folder' ? '/' : ''}`, 'success');
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  }
+}
+
+interface IgnoreDialogState {
+  path: string;
+  options: { pattern: string; description: string }[];
+  selected: string;
+}
+
+let ignoreDialogState: IgnoreDialogState | null = null;
+let ignoreBusy = false;
+
+function openIgnoreDialog(file: FileMenuContext): void {
+  if (file.mode !== 'worktree') return;
+  const ext = extensionOf(file.path);
+  const options = [{ pattern: file.path, description: 'Ignore only this file' }];
+  if (ext) options.push({ pattern: `*.${ext}`, description: `Ignore every .${ext} file in the repository` });
+  ignoreDialogState = { path: file.path, options, selected: options[0].pattern };
+  ignoreBusy = false;
+  renderIgnoreDialog();
+  const backdrop = $<HTMLElement>('#ignoreBackdrop');
+  backdrop?.classList.add('is-open');
+  backdrop?.setAttribute('aria-hidden', 'false');
+}
+
+function closeIgnoreDialog(force = false): void {
+  if (ignoreBusy && !force) return;
+  if (force) ignoreBusy = false;
+  ignoreDialogState = null;
+  const backdrop = $<HTMLElement>('#ignoreBackdrop');
+  backdrop?.classList.remove('is-open');
+  backdrop?.setAttribute('aria-hidden', 'true');
+}
+
+function renderIgnoreDialog(): void {
+  const dialog = ignoreDialogState;
+  const choices = $('#ignoreChoices');
+  const subtitle = $('#ignoreSubtitle');
+  const confirm = $<HTMLButtonElement>('#ignoreConfirm');
+  if (!dialog || !choices) return;
+  if (subtitle) subtitle.textContent = dialog.path;
+  choices.innerHTML = dialog.options.map((option) => `
+    <button type="button" class="ignore-choice${option.pattern === dialog.selected ? ' is-active' : ''}" data-ignore-pattern="${esc(option.pattern)}" role="radio" aria-checked="${option.pattern === dialog.selected}">
+      ${icon('file')}
+      <span class="ignore-choice-body">
+        <span class="ignore-choice-pattern">${esc(option.pattern)}</span>
+        <span class="ignore-choice-desc">${esc(option.description)}</span>
+      </span>
+    </button>`).join('');
+  if (confirm) {
+    confirm.disabled = ignoreBusy;
+    confirm.textContent = ignoreBusy ? 'Adding…' : 'Add to .gitignore';
+  }
+}
+
+async function confirmIgnore(): Promise<void> {
+  const dialog = ignoreDialogState;
+  const repo = state.repo;
+  if (!dialog || !repo || ignoreBusy) return;
+  const repoPath = repo.path;
+  ignoreBusy = true;
+  renderIgnoreDialog();
+  try {
+    const result: GitIgnoreResult = await api.ignoreFile(repoPath, dialog.selected);
+    if (state.repo?.path !== repoPath) return;
+    closeIgnoreDialog(true);
+    await refreshRepo({ silent: true });
+    toast(result.added ? `Added ${result.pattern} to .gitignore` : `${result.pattern} is already in .gitignore`, result.added ? 'success' : 'info');
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  } finally {
+    ignoreBusy = false;
+    renderIgnoreDialog();
+  }
+}
+
+interface FileHistoryState {
+  path: string;
+  commits: GitFileHistoryCommit[];
+  selected: string | null;
+  tab: 'changed' | 'full';
+  loading: boolean;
+  error: string | null;
+}
+
+let fileHistory: FileHistoryState | null = null;
+let fileHistorySeq = 0;
+let fileHistoryDetailToken = 0;
+let fileHistoryKey: string | null = null;
+let fileHistoryCleanup: (() => void) | null = null;
+
+function disposeFileHistoryCleanup(): void {
+  fileHistoryDetailToken += 1;
+  if (fileHistoryCleanup) {
+    try { fileHistoryCleanup(); } catch { /* ignore */ }
+    fileHistoryCleanup = null;
+  }
+}
+
+function openFileHistory(filePath: string): void {
+  const repo = state.repo;
+  if (!repo) return;
+  closeFileMenu();
+  fileHistory = { path: filePath, commits: [], selected: null, tab: 'changed', loading: true, error: null };
+  fileHistoryKey = null;
+  disposeFileHistoryCleanup();
+  const seq = ++fileHistorySeq;
+  const subtitle = $('#fileHistorySubtitle');
+  const footerPath = $('#fileHistoryPath');
+  if (subtitle) subtitle.textContent = filePath;
+  if (footerPath) footerPath.textContent = filePath;
+  renderFileHistory();
+  const backdrop = $<HTMLElement>('#fileHistoryBackdrop');
+  backdrop?.classList.add('is-open');
+  backdrop?.setAttribute('aria-hidden', 'false');
+  void api.getFileHistory(repo.path, filePath).then((commits) => {
+    if (seq !== fileHistorySeq || !fileHistory || state.repo?.path !== repo.path) return;
+    fileHistory.commits = commits;
+    fileHistory.selected = commits[0]?.sha || null;
+    fileHistory.loading = false;
+    renderFileHistory();
+  }).catch((error: unknown) => {
+    if (seq !== fileHistorySeq || !fileHistory) return;
+    fileHistory.loading = false;
+    fileHistory.error = errorText(error);
+    renderFileHistory();
+  });
+}
+
+function closeFileHistory(): void {
+  fileHistorySeq += 1;
+  fileHistory = null;
+  fileHistoryKey = null;
+  disposeFileHistoryCleanup();
+  const backdrop = $<HTMLElement>('#fileHistoryBackdrop');
+  backdrop?.classList.remove('is-open');
+  backdrop?.setAttribute('aria-hidden', 'true');
+  const list = $('#fileHistoryList');
+  if (list) list.innerHTML = '';
+  const content = $('#fileHistoryContent');
+  if (content) content.innerHTML = '';
+  const meta = $('#fileHistoryMeta');
+  if (meta) meta.textContent = '';
+}
+
+function fileHistoryCommitHTML(commit: GitFileHistoryCommit, selected: boolean): string {
+  return `<button type="button" class="fh-commit${selected ? ' is-selected' : ''}" data-fh-commit="${esc(commit.sha)}" role="option" aria-selected="${selected}">
+    <span class="fh-commit-subject">${esc(commit.message || '(no message)')}</span>
+    <span class="fh-commit-meta">
+      <span class="fh-commit-author">${esc(commit.author)}</span>
+      <span>·</span>
+      <span>${esc(commit.when)}</span>
+      <span class="fh-commit-hash">${esc(commit.sha.slice(0, 7))}</span>
+    </span>
+  </button>`;
+}
+
+function renderFileHistory(): void {
+  const state_ = fileHistory;
+  const list = $('#fileHistoryList');
+  if (!state_ || !list) return;
+  if (state_.loading) {
+    list.innerHTML = `<div class="fh-commit-empty"><span class="spinner" aria-hidden="true"></span>Loading commits…</div>`;
+  } else if (state_.error) {
+    list.innerHTML = `<div class="fh-commit-empty">${esc(state_.error)}</div>`;
+  } else if (!state_.commits.length) {
+    list.innerHTML = `<div class="fh-commit-empty">No commits touch this file yet.</div>`;
+  } else {
+    list.innerHTML = state_.commits
+      .map((commit) => fileHistoryCommitHTML(commit, commit.sha === state_.selected))
+      .join('');
+  }
+  $$('#fileHistoryBackdrop [data-fh-tab]').forEach((button) => {
+    const active = (button as HTMLElement).dataset.fhTab === state_.tab;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  renderFileHistoryDetail();
+}
+
+function renderFileHistoryDetail(): void {
+  const state_ = fileHistory;
+  const content = $('#fileHistoryContent');
+  const meta = $('#fileHistoryMeta');
+  if (!state_ || !content) return;
+  const commit = state_.commits.find((item) => item.sha === state_.selected) || null;
+  if (!commit) {
+    if (fileHistoryKey !== null) {
+      disposeFileHistoryCleanup();
+      fileHistoryKey = null;
+    }
+    if (meta) meta.textContent = '';
+    content.innerHTML = `<div class="fh-empty">
+      <span class="e-icon">${icon('clock')}</span>
+      <h3>Select a commit</h3>
+      <p>Pick a commit on the left to see how this file changed, or switch to Full to read it at that commit.</p>
+    </div>`;
+    return;
+  }
+  const key = `${commit.sha}|${state_.tab}`;
+  if (fileHistoryKey === key && content.childElementCount) return;
+  const repo = state.repo;
+  if (!repo) return;
+  disposeFileHistoryCleanup();
+  fileHistoryKey = key;
+  const token = ++fileHistoryDetailToken;
+  const short = commit.sha.slice(0, 7);
+  const changed = state_.tab === 'changed';
+  if (meta) meta.textContent = changed ? `Compared to the parent of ${short}` : `Content at ${short}`;
+  content.innerHTML = `<div class="preview-loading"><span class="spinner"></span><span>${changed ? 'Loading diff…' : 'Loading file…'}</span></div>`;
+  if (changed) {
+    void api.readCommitDiff(repo.path, commit.sha, commit.path, commit.origPath).then((result) => {
+      if (token !== fileHistoryDetailToken) return;
+      if (result.binary) {
+        content.innerHTML = `<div class="fh-empty">
+          <span class="e-icon">${icon('file')}</span>
+          <h3>Binary changes</h3>
+          <p>Git can’t show a text diff for this file at ${esc(short)}.</p>
+        </div>`;
+        return;
+      }
+      if (!result.diff || !result.diff.includes('@@')) {
+        content.innerHTML = `<div class="fh-empty">
+          <span class="e-icon">${icon('check')}</span>
+          <h3>No text changes</h3>
+          <p>This commit did not change the text of this file relative to its parent.</p>
+        </div>`;
+        return;
+      }
+      content.innerHTML = `<div class="diff-scroll"><div class="diff-body">${renderDiffBody(result.diff)}</div></div>`;
+    }).catch((error: unknown) => {
+      if (token !== fileHistoryDetailToken) return;
+      content.innerHTML = `<div class="fh-empty">
+        <span class="e-icon is-warn">${icon('alert')}</span>
+        <h3>Could not load the diff</h3>
+        <p>${esc(errorText(error))}</p>
+      </div>`;
+    });
+    return;
+  }
+  void api.readCommitPreview(repo.path, commit.sha, commit.path).then(async (data) => {
+    if (token !== fileHistoryDetailToken) return;
+    try {
+      const cleanup = await mountPreview(content, data, {});
+      if (token !== fileHistoryDetailToken) {
+        try { cleanup(); } catch { /* ignore */ }
+        return;
+      }
+      fileHistoryCleanup = cleanup;
+    } catch (error) {
+      if (token !== fileHistoryDetailToken) return;
+      content.innerHTML = `<div class="fh-empty">
+        <span class="e-icon is-warn">${icon('alert')}</span>
+        <h3>Preview unavailable</h3>
+        <p>${esc(errorText(error))}</p>
+      </div>`;
+    }
+  }).catch((error: unknown) => {
+    if (token !== fileHistoryDetailToken) return;
+    content.innerHTML = `<div class="fh-empty">
+      <span class="e-icon is-warn">${icon('alert')}</span>
+      <h3>Preview unavailable</h3>
+      <p>${esc(errorText(error))}</p>
+    </div>`;
+  });
+}
+
+function selectFileHistoryCommit(sha: string): void {
+  if (!fileHistory || !sha || fileHistory.selected === sha) return;
+  fileHistory.selected = sha;
+  renderFileHistory();
+}
+
+function setFileHistoryTab(tab: 'changed' | 'full'): void {
+  if (!fileHistory || fileHistory.tab === tab) return;
+  fileHistory.tab = tab;
+  renderFileHistory();
+}
+
 function openCommitActionModal(type: 'branch' | 'tag' | 'reset', commit: CommitContext): void {
   commitAction = { type, ...commit, mode: 'mixed' };
   commitActionBusy = false;
@@ -6430,6 +6814,65 @@ function bindStaticEvents(): void {
     else selectChatFile(row.dataset.chatFile || '');
   });
 
+  $('#chatChanges')?.addEventListener('contextmenu', (event) => {
+    const row = eventTarget(event)?.closest<HTMLElement>('[data-chat-file], [data-chat-folder]');
+    if (!row) return;
+    event.preventDefault();
+    openFileMenu(row, event.clientX, event.clientY);
+  });
+
+  $('#fileMenu')?.addEventListener('click', (event) => {
+    const item = eventTarget(event)?.closest<HTMLButtonElement>('[data-file-action]');
+    if (!item || item.disabled) return;
+    const file = contextFile;
+    const action = item.dataset.fileAction;
+    closeFileMenu();
+    if (!file) return;
+    if (action === 'open-folder') void openFileFolder(file);
+    else if (action === 'discard') void discardFileChanges(file);
+    else if (action === 'ignore') openIgnoreDialog(file);
+    else if (action === 'history') openFileHistory(file.path);
+    else if (action === 'copy-path') copyText(absoluteRepoPath(state.repo?.path || '', file.path), 'Path copied to clipboard');
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!eventTarget(event)?.closest('#fileMenu')) closeFileMenu();
+  });
+  document.addEventListener('contextmenu', (event) => {
+    if (!eventTarget(event)?.closest('#chatChanges')) closeFileMenu();
+  });
+  $('#chatChanges')?.addEventListener('scroll', closeFileMenu, { passive: true });
+  window.addEventListener('resize', closeFileMenu);
+
+  $('#ignoreChoices')?.addEventListener('click', (event) => {
+    const choice = eventTarget(event)?.closest<HTMLElement>('[data-ignore-pattern]');
+    if (!choice || !ignoreDialogState) return;
+    ignoreDialogState.selected = choice.dataset.ignorePattern || ignoreDialogState.selected;
+    renderIgnoreDialog();
+  });
+  $('#ignoreConfirm')?.addEventListener('click', () => { void confirmIgnore(); });
+  $('#ignoreCancel')?.addEventListener('click', () => closeIgnoreDialog());
+  $('#ignoreClose')?.addEventListener('click', () => closeIgnoreDialog());
+  $<HTMLElement>('#ignoreBackdrop')!?.addEventListener('click', (event) => {
+    if (event.target === $<HTMLElement>('#ignoreBackdrop')!) closeIgnoreDialog();
+  });
+
+  $('#fileHistoryList')?.addEventListener('click', (event) => {
+    const row = eventTarget(event)?.closest<HTMLElement>('[data-fh-commit]');
+    if (!row) return;
+    selectFileHistoryCommit(row.dataset.fhCommit || '');
+  });
+  $('#fileHistoryBackdrop')?.addEventListener('click', (event) => {
+    const tab = eventTarget(event)?.closest<HTMLElement>('[data-fh-tab]');
+    if (tab) {
+      setFileHistoryTab(tab.dataset.fhTab === 'full' ? 'full' : 'changed');
+      return;
+    }
+    if (event.target === $<HTMLElement>('#fileHistoryBackdrop')!) closeFileHistory();
+  });
+  $('#fileHistoryClose')?.addEventListener('click', closeFileHistory);
+  $('#fileHistoryDone')?.addEventListener('click', closeFileHistory);
+
   $('#chatHistoryList')?.addEventListener('contextmenu', (event) => {
     const row = eventTarget(event)?.closest<HTMLElement>('[data-commit-sha]');
     if (!row) return;
@@ -6996,12 +7439,31 @@ function bindStaticEvents(): void {
     const tagRemoteOpen = $<HTMLElement>('#tagRemoteBackdrop')!?.classList.contains('is-open');
     const remoteAddOpen = $<HTMLElement>('#remoteAddBackdrop')!?.classList.contains('is-open');
     const actionOpen = $<HTMLElement>('#commitActionBackdrop')!?.classList.contains('is-open');
+    const ignoreOpen = $<HTMLElement>('#ignoreBackdrop')!?.classList.contains('is-open');
+    const historyOpen = $<HTMLElement>('#fileHistoryBackdrop')!?.classList.contains('is-open');
     const menu = $<HTMLElement>('#commitMenu');
     const menuOpen = !!menu && !menu.hidden;
+    const fileMenu = $<HTMLElement>('#fileMenu');
+    const fileMenuOpen = !!fileMenu && !fileMenu.hidden;
     if (event.key === 'Escape') {
+      if (fileMenuOpen) {
+        event.preventDefault();
+        closeFileMenu();
+        return;
+      }
       if (menuOpen) {
         event.preventDefault();
         closeCommitMenu();
+        return;
+      }
+      if (ignoreOpen) {
+        event.preventDefault();
+        closeIgnoreDialog();
+        return;
+      }
+      if (historyOpen) {
+        event.preventDefault();
+        closeFileHistory();
         return;
       }
       if (actionOpen) {
@@ -7041,7 +7503,10 @@ function bindStaticEvents(): void {
       }
     }
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-      if (actionOpen) {
+      if (ignoreOpen) {
+        event.preventDefault();
+        void confirmIgnore();
+      } else if (actionOpen) {
         event.preventDefault();
         void confirmCommitAction();
       } else if (branchOpen) {

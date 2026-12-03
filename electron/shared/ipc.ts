@@ -8,6 +8,9 @@ import type {
   GitBranchPushResult,
   GitCheckoutResult,
   GitCommit,
+  GitDiscardTarget,
+  GitFileHistoryCommit,
+  GitIgnoreResult,
   GitLfsReport,
   GitMergeResult,
   GitRemote,
@@ -128,11 +131,15 @@ export interface GitGlanceApi {
   push: (repoPath: string) => Promise<string>;
   readDiff: (repoPath: string, filePath: string, staged: boolean) => Promise<FileDiff>;
   getCommitFiles: (repoPath: string, commitSha: string) => Promise<GitStatusFile[]>;
+  getFileHistory: (repoPath: string, filePath: string) => Promise<GitFileHistoryCommit[]>;
+  discardFiles: (repoPath: string, targets: GitDiscardTarget[]) => Promise<true>;
+  ignoreFile: (repoPath: string, pattern: string) => Promise<GitIgnoreResult>;
   readCommitDiff: (repoPath: string, commitSha: string, filePath: string, origPath?: string | null) => Promise<FileDiff>;
   readCommitPreview: (repoPath: string, commitSha: string, filePath: string) => Promise<PreviewData>;
   readPreview: (repoPath: string, filePath: string) => Promise<PreviewData>;
   openPath: (repoPath: string, filePath: string) => Promise<true>;
   revealPath: (repoPath: string, filePath: string) => Promise<true>;
+  openFolder: (repoPath: string, filePath: string) => Promise<true>;
   openRepoFolder: (repoPath: string) => Promise<true>;
   openRepoTerminal: (repoPath: string) => Promise<true>;
   openExternal: (url: string) => Promise<true>;

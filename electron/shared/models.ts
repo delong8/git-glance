@@ -278,6 +278,32 @@ export interface GitCommit {
   merge: boolean;
 }
 
+/** A commit that touched one file, as listed in the file history dialog. */
+export interface GitFileHistoryCommit {
+  sha: string;
+  author: string;
+  email: string;
+  when: string;
+  timestamp: number;
+  message: string;
+  /** Path of the file at this commit; differs from the current path before a rename. */
+  path: string;
+  /** Previous path when this commit renamed the file. */
+  origPath: string | null;
+}
+
+export interface GitIgnoreResult {
+  pattern: string;
+  /** False when the pattern was already present in `.gitignore`. */
+  added: boolean;
+}
+
+/** A changed path to revert to HEAD; `origPath` is set for renames. */
+export interface GitDiscardTarget {
+  path: string;
+  origPath: string | null;
+}
+
 /** A linked worktree as reported by `git worktree list --porcelain`. */
 export interface GitWorktree {
   path: string;

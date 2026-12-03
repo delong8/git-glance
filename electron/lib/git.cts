@@ -12,7 +12,10 @@ import type {
   GitBranchPushResult,
   GitCheckoutResult,
   GitCommit,
+  GitDiscardTarget,
+  GitFileHistoryCommit,
   GitGlobalConfig,
+  GitIgnoreResult,
   GitLargeFile,
   GitLfsFile,
   GitLfsReport,
@@ -2071,6 +2074,147 @@ export async function getCommitFile(
     if (!previous.failed) return { bytes: previous.stdout, fromParent: true };
   }
   throw new Error('This file is not available in the selected commit');
+}
+
+/**
+ * Commits that touched one file, newest first, following renames. Every entry
+ * records the path the file had at that commit so the diff and the preview can
+ * be read even for commits from before a rename.
+ */
+export async function getFileHistory(
+  repoPath: string,
+  relativePath: string,
+  limit = 200
+): Promise<GitFileHistoryCommit[]> {
+  validateRelativePath(repoPath, relativePath);
+  const maxCount = Math.max(1, Math.min(Math.floor(Number(limit) || 200), 500));
+  const result = await runGit(repoPath, [
+    'log',
+    '--follow',
+    '-M',
+    '--date=relative',
+    `--max-count=${maxCount}`,
+    '--format=@@%H%x1f%an%x1f%ae%x1f%ar%x1f%at%x1f%s',
+    '--name-status',
+    '-z',
+    '--',
+    relativePath
+  ], { allowFailure: true, maxBuffer: 64 * 1024 * 1024, timeout: 30_000 });
+  if (result.failed) {
+    // A repository with no commits at all has no file history to list.
+    const head = await runGit(repoPath, ['rev-parse', '--verify', 'HEAD'], { allowFailure: true });
+    if (head.failed) return [];
+    throw new Error(cleanError(result, 'Could not read the file history'));
+  }
+
+  const commits: GitFileHistoryCommit[] = [];
+  const tokens = (result.stdout || '').split('\0');
+  let currentPath = relativePath;
+  let current: GitFileHistoryCommit | null = null;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!token) continue;
+    if (token.startsWith('@@')) {
+      const [sha, author, email, when, timestamp, ...message] = token.slice(2).split('\x1f');
+      if (!sha || !author || !email || !when || !timestamp) {
+        current = null;
+        continue;
+      }
+      current = {
+        sha,
+        author,
+        email,
+        when,
+        timestamp: Number(timestamp) || 0,
+        message: message.join('\x1f'),
+        path: currentPath,
+        origPath: null
+      };
+      commits.push(current);
+      continue;
+    }
+    if (!current) continue;
+    // Status tokens arrive as "\nM" (or "\nR100") after the format line.
+    const status = token.trim();
+    const code = status.charAt(0);
+    if (!/^[AMDRCTUX]/.test(code)) continue;
+    if (code === 'R' || code === 'C') {
+      const previousPath = tokens[index + 1] || '';
+      const nextPath = tokens[index + 2] || '';
+      index += 2;
+      if (!nextPath) continue;
+      current.path = nextPath;
+      if (code === 'R' && previousPath) {
+        current.origPath = previousPath;
+        currentPath = previousPath;
+      }
+    } else {
+      const changedPath = tokens[index + 1] || '';
+      index += 1;
+      if (changedPath) {
+        current.path = changedPath;
+        currentPath = changedPath;
+      }
+    }
+  }
+  return commits;
+}
+
+/**
+ * Reverts changed paths to HEAD: tracked paths are restored in the index and
+ * the working tree, while paths absent from HEAD (untracked or newly added) are
+ * unstaged and deleted. Renames also restore the previous path. A folder passes
+ * every changed path beneath it.
+ */
+export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]): Promise<void> {
+  if (!Array.isArray(targets) || !targets.length) return;
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  for (const target of targets) {
+    const primary = String(target?.path || '');
+    if (!primary) continue;
+    validateRelativePath(repoPath, primary);
+    const previous = typeof target?.origPath === 'string' && target.origPath !== primary ? target.origPath : null;
+    if (previous) validateRelativePath(repoPath, previous);
+    for (const filePath of previous ? [primary, previous] : [primary]) {
+      if (seen.has(filePath)) continue;
+      seen.add(filePath);
+      paths.push(filePath);
+    }
+  }
+  for (const filePath of paths) {
+    const tracked = await runGit(repoPath, ['cat-file', '-e', `HEAD:${filePath}`], { allowFailure: true });
+    if (!tracked.failed) {
+      const restored = await runGit(
+        repoPath,
+        ['restore', '--source=HEAD', '--staged', '--worktree', '--', filePath],
+        { allowFailure: true }
+      );
+      if (restored.failed) throw new Error(cleanError(restored, `Could not discard ${filePath}`));
+      continue;
+    }
+    await runGit(repoPath, ['rm', '--cached', '--ignore-unmatch', '--', filePath], { allowFailure: true });
+    await fs.rm(path.join(repoPath, filePath), { recursive: true, force: true });
+  }
+}
+
+/** Appends a pattern to the repository's root `.gitignore`, skipping duplicates. */
+export async function ignoreFile(repoPath: string, pattern: string): Promise<GitIgnoreResult> {
+  const cleanPattern = String(pattern || '').trim();
+  if (!cleanPattern) throw new Error('An ignore pattern is required');
+  if (/[\r\n]/.test(cleanPattern)) throw new Error('The ignore pattern must be a single line');
+  const gitignorePath = path.join(repoPath, '.gitignore');
+  let contents = '';
+  try {
+    contents = await fs.readFile(gitignorePath, 'utf8');
+  } catch {
+    /* a missing .gitignore starts empty */
+  }
+  const present = contents.split(/\r?\n/).some((line) => line.trim() === cleanPattern);
+  if (present) return { pattern: cleanPattern, added: false };
+  const separator = contents.length && !contents.endsWith('\n') ? '\n' : '';
+  await fs.writeFile(gitignorePath, `${contents}${separator}${cleanPattern}\n`, 'utf8');
+  return { pattern: cleanPattern, added: true };
 }
 
 export async function readGlobalGitConfig(): Promise<GitGlobalConfig> {

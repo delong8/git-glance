@@ -3664,6 +3664,83 @@ select.input option { background: var(--bg-option); color: var(--text); }
 .reset-choice-desc { font-size: 9.5px; color: var(--text-4); }
 .reset-choice.is-active .reset-choice-desc { color: var(--text-3); }
 
+/* Chat changed-file context actions */
+.tree-row.is-context-target { background: var(--fill-strong); }
+.ignore-modal { width: min(460px, calc(100vw - 40px)); }
+.ignore-choices { display: flex; flex-direction: column; gap: 6px; }
+.ignore-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--fill-soft);
+  text-align: left;
+  cursor: pointer;
+}
+.ignore-choice:hover { background: var(--fill-hover); }
+.ignore-choice.is-active { border-color: var(--accent-line); background: var(--accent-soft); }
+.ignore-choice .ico { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--text-3); }
+.ignore-choice-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ignore-choice-pattern {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ignore-choice-desc { font-size: 9.5px; line-height: 1.45; color: var(--text-4); }
+.ignore-choice.is-active .ignore-choice-desc { color: var(--text-3); }
+
+.file-history-modal {
+  width: min(1000px, calc(100vw - 48px));
+  height: min(660px, calc(100dvh - 72px));
+  max-height: min(660px, calc(100dvh - 72px));
+}
+.file-history-body { flex-direction: row; padding: 0; gap: 0; overflow: hidden; }
+.fh-commits {
+  width: 300px;
+  flex: none;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fh-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.fh-commit:hover { background: var(--fill-hover); }
+.fh-commit.is-selected { border-color: var(--accent-line); background: var(--accent-soft); }
+.fh-commit-subject { font-size: 10.5px; font-weight: 550; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fh-commit.is-selected .fh-commit-subject { color: var(--text); }
+.fh-commit-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 9px; color: var(--text-4); }
+.fh-commit-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fh-commit-hash { flex: none; font-family: var(--mono); font-size: 8.5px; color: var(--text-3); }
+.fh-detail { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.fh-tabs { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.fh-meta { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; color: var(--text-4); }
+.fh-content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.fh-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 30px; text-align: center; }
+.fh-empty .e-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--fill-soft); color: var(--text-3); }
+.fh-empty .e-icon .ico { width: 17px; height: 17px; }
+.fh-empty h3 { margin: 0; font-size: 12.5px; font-weight: 550; color: var(--text-2); }
+.fh-empty p { margin: 0; max-width: 300px; font-size: 10px; line-height: 1.55; color: var(--text-4); }
+.fh-foot-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 9.5px; color: var(--text-4); }
+.fh-commit-empty { padding: 14px 12px; font-size: 10px; color: var(--text-4); }
+
 /* ============================================================
    Toasts
    ============================================================ */
@@ -4688,6 +4765,72 @@ select.input option { background: var(--bg-option); color: var(--text); }
 </div>
 
 <div class="context-menu" id="commitMenu" role="menu" hidden></div>
+<div class="context-menu" id="fileMenu" role="menu" hidden></div>
+
+<!-- ============================================================
+     Ignore file dialog
+     ============================================================ -->
+<div class="backdrop" id="ignoreBackdrop" aria-hidden="true">
+  <div class="modal ignore-modal" role="dialog" aria-modal="true" aria-labelledby="ignoreTitle">
+    <header class="modal-head">
+      <div class="modal-icon"><svg class="ico"><use href="#i-file"/></svg></div>
+      <div class="modal-title">
+        <h2 id="ignoreTitle">Ignore file</h2>
+        <p id="ignoreSubtitle"></p>
+      </div>
+      <button class="icon-btn modal-close" id="ignoreClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body">
+      <span class="field-label">Pattern to add to .gitignore</span>
+      <div class="ignore-choices" id="ignoreChoices" role="radiogroup" aria-label="Ignore pattern"></div>
+      <p class="commit-action-hint">Patterns are appended to the .gitignore file at the repository root. Tracked files keep their changes; use Discard to revert them.</p>
+    </div>
+    <footer class="modal-foot">
+      <span class="spacer"></span>
+      <button class="btn ghost" id="ignoreCancel">Cancel</button>
+      <button class="btn primary" id="ignoreConfirm">Add to .gitignore</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============================================================
+     File history dialog
+     ============================================================ -->
+<div class="backdrop" id="fileHistoryBackdrop" aria-hidden="true">
+  <div class="modal file-history-modal" role="dialog" aria-modal="true" aria-labelledby="fileHistoryTitle">
+    <header class="modal-head">
+      <div class="modal-icon"><svg class="ico"><use href="#i-clock"/></svg></div>
+      <div class="modal-title">
+        <h2 id="fileHistoryTitle">File history</h2>
+        <p id="fileHistorySubtitle"></p>
+      </div>
+      <button class="icon-btn modal-close" id="fileHistoryClose" aria-label="Close">
+        <svg class="ico"><use href="#i-x"/></svg>
+      </button>
+    </header>
+    <div class="modal-body file-history-body">
+      <div class="fh-commits" id="fileHistoryList" role="listbox" aria-label="Commits that changed this file"></div>
+      <div class="fh-detail">
+        <div class="fh-tabs">
+          <div class="pane-switch" role="tablist" aria-label="File content">
+            <button type="button" class="is-active" data-fh-tab="changed" role="tab" aria-selected="true">Changed</button>
+            <button type="button" data-fh-tab="full" role="tab" aria-selected="false">Full</button>
+          </div>
+          <span class="fh-meta" id="fileHistoryMeta"></span>
+        </div>
+        <div class="fh-content" id="fileHistoryContent"></div>
+      </div>
+    </div>
+    <footer class="modal-foot">
+      <span class="fh-foot-path" id="fileHistoryPath"></span>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="fileHistoryDone">Close</button>
+    </footer>
+  </div>
+</div>
+
 <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
 <div class="boot-splash" id="bootSplash">

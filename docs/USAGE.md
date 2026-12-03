@@ -542,6 +542,20 @@ discard changes, rewrite history, or use credentials.
   sent message and <kbd>↓</kbd> moves forward again. At the oldest or newest
   message the input stays unchanged.
 
+### Changed-file actions
+
+Right-click a file or folder in the **Changed File Tree** for file-level actions:
+
+| Action | Behavior |
+| --- | --- |
+| **Open Folder** | Open the file's containing folder, or the folder itself, in the system file manager. |
+| **Discard** | Revert the file to HEAD after a confirmation: tracked files are restored in the index and working tree, while untracked or newly added files are deleted. Disabled while browsing a commit. |
+| **Ignore** | Open a dialog with two patterns to append to the repository's root `.gitignore`: the file path (ignore only this file) or `*.<ext>` (ignore every file with that extension). Existing lines are not duplicated. Disabled while browsing a commit. |
+| **History** | Open the file history dialog: the left column lists the commits that changed the file, following renames. The **Changed** tab shows the selected commit's diff for the file; **Full** shows the file's complete content at that commit. |
+| **Copy path** | Copy the file's absolute path to the clipboard. |
+
+Folder rows offer **Open Folder**, **Discard**, and **Copy path**: **Discard** reverts every changed file beneath the folder (including deleted and untracked files), and **Copy path** copies the folder's absolute path. **Ignore** and **History** are file-only.
+
 ### Prompts
 
 Configure prompts in **Settings → Prompts**:

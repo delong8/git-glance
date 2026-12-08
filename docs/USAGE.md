@@ -168,8 +168,10 @@ bulk operations, and the commit bar at the bottom stages nothing implicitly.
 
 ![File tree with a syntax-highlighted preview](./screenshots/files-preview.png)
 
-Selecting a file opens it in the preview pane on the right. The pane header
-shows the path, status, staged state, and +/− stats. Two view modes are
+Selecting a changed file opens it in the pane on the right on the **Changes**
+view; clean files fall back to **Preview**. Drag the divider between the tree
+and the pane to resize them (arrow keys work when it is focused). The pane
+header shows the path, status, staged state, and +/− stats. Two view modes are
 available:
 
 - **Preview** — the file's current contents.
@@ -468,8 +470,10 @@ The **Chat** tab is a three-column workspace around the Pi agent. The left
 column shows the commit history graph; the middle column has the changed-file
 tree above the conversation; the right column is a preview of the selected
 changed file (or its diff). The preview starts closed and opens when a file is
-selected, keeping the tree and chat wide until you need it. It is optional:
-every other feature works without Pi.
+selected, keeping the tree and chat wide until you need it. Drag the dividers
+between history, changed files, preview, and the conversation to resize them;
+arrow keys adjust a focused divider. It is optional: every other feature works
+without Pi.
 
 ![Chat welcome with changed files and preview](./screenshots/workspace.png)
 

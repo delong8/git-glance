@@ -1055,9 +1055,9 @@ kbd {
 #chatPanel { overflow: hidden; }
 #chatPanel.is-active {
   display: grid;
-  grid-template-columns: minmax(230px, 0.82fr) minmax(360px, 1.2fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(230px, 0.82fr) 1px minmax(360px, 1.2fr) 1px minmax(320px, 1fr);
 }
-#chatPanel.is-preview-closed { grid-template-columns: minmax(230px, 0.82fr) minmax(360px, 1.2fr); }
+#chatPanel.is-preview-closed { grid-template-columns: minmax(230px, 0.82fr) 1px minmax(360px, 1.2fr); }
 #chatPanel.is-preview-closed .chat-detail { display: none; }
 #chatPanel.is-preview-closed .chat-center { border-right: 0; }
 #filesPanel { flex-direction: column; }
@@ -1090,7 +1090,6 @@ kbd {
   flex: none;
   overflow-y: auto;
   padding: 4px 0 2px;
-  border-right: 1px solid var(--border);
   background: var(--fill-soft);
 }
 .changes-pane.span-all {
@@ -1101,6 +1100,49 @@ kbd {
   align-items: center;
   justify-content: center;
   overflow-y: auto;
+}
+/* Draggable divider between the repository tree and the file preview */
+.files-resizer {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  width: 1px;
+  background: var(--border);
+  cursor: col-resize;
+  touch-action: none;
+  transition: background-color 0.15s ease;
+}
+.files-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
+.files-resizer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.files-resizer:hover,
+.files-resizer.is-dragging,
+.files-resizer:focus-visible { background: var(--accent); }
+.files-resizer:hover::after,
+.files-resizer.is-dragging::after,
+.files-resizer:focus-visible::after { opacity: 1; }
+.files-resizer:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+body.is-resizing-files,
+body.is-resizing-files * {
+  cursor: col-resize !important;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .diff-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-code); }
 
@@ -2832,7 +2874,6 @@ kbd {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
   background: var(--fill-soft);
 }
 .chat-history-head {
@@ -2953,7 +2994,6 @@ kbd {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
 }
 .chat-column {
   flex: 1 1 auto;
@@ -3256,29 +3296,40 @@ kbd {
   flex-direction: column;
   background: var(--fill-soft);
 }
-/* Draggable divider between the changed file tree and the AI chat */
-.chat-resizer {
+/* Draggable dividers between history, changed files, preview, and chat */
+.chat-resizer,
+.chat-col-resizer {
   position: relative;
   z-index: 3;
   flex: none;
-  height: 1px;
   background: var(--border);
-  cursor: row-resize;
   touch-action: none;
   transition: background-color 0.15s ease;
+}
+.chat-resizer {
+  height: 1px;
+  cursor: row-resize;
+}
+.chat-col-resizer {
+  width: 1px;
+  cursor: col-resize;
 }
 .chat-resizer::before {
   content: "";
   position: absolute;
   inset: -5px 0;
 }
-.chat-resizer::after {
+.chat-col-resizer::before {
+  content: "";
+  position: absolute;
+  inset: 0 -5px;
+}
+.chat-resizer::after,
+.chat-col-resizer::after {
   content: "";
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 34px;
-  height: 3px;
   border-radius: 999px;
   background: var(--accent);
   transform: translate(-50%, -50%);
@@ -3286,16 +3337,37 @@ kbd {
   transition: opacity 0.15s ease;
   pointer-events: none;
 }
+.chat-resizer::after {
+  width: 34px;
+  height: 3px;
+}
+.chat-col-resizer::after {
+  width: 3px;
+  height: 34px;
+}
 .chat-resizer:hover,
 .chat-resizer.is-dragging,
-.chat-resizer:focus-visible { background: var(--accent); }
+.chat-resizer:focus-visible,
+.chat-col-resizer:hover,
+.chat-col-resizer.is-dragging,
+.chat-col-resizer:focus-visible { background: var(--accent); }
 .chat-resizer:hover::after,
 .chat-resizer.is-dragging::after,
-.chat-resizer:focus-visible::after { opacity: 1; }
-.chat-resizer:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+.chat-resizer:focus-visible::after,
+.chat-col-resizer:hover::after,
+.chat-col-resizer.is-dragging::after,
+.chat-col-resizer:focus-visible::after { opacity: 1; }
+.chat-resizer:focus-visible,
+.chat-col-resizer:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
 body.is-resizing-chat,
 body.is-resizing-chat * {
   cursor: row-resize !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.is-resizing-chat-cols,
+body.is-resizing-chat-cols * {
+  cursor: col-resize !important;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -3946,15 +4018,18 @@ select.input option { background: var(--bg-option); color: var(--text); }
   .chat-detail .diff-kind { display: none; }
 }
 @media (max-width: 1240px) {
-  #chatPanel.is-active { grid-template-columns: minmax(340px, 1.1fr) minmax(320px, 1fr); }
+  #chatPanel.is-active { grid-template-columns: minmax(340px, 1.1fr) 1px minmax(320px, 1fr); }
   #chatPanel.is-preview-closed { grid-template-columns: minmax(0, 1fr); }
   .chat-history { display: none; }
+  .chat-history-resizer { display: none; }
 }
 @media (max-width: 900px) {
   .diff-pane { display: none; }
+  .files-resizer { display: none; }
   .changes-pane { width: 100%; max-width: none; border-right: 0; }
   #chatPanel.is-active { grid-template-columns: minmax(0, 1fr); }
   .chat-detail { display: none; }
+  .chat-preview-resizer { display: none; }
   .chat-center { border-right: 0; }
   .lfs-split { flex-direction: column; }
   .lfs-column + .lfs-column { border-left: 0; border-top: 1px solid var(--border); }
@@ -4205,6 +4280,8 @@ select.input option { background: var(--bg-option); color: var(--text); }
             <div class="chat-history-list" id="chatHistoryList"></div>
           </aside>
 
+          <div class="chat-col-resizer chat-history-resizer" id="chatHistoryResizer" role="separator" aria-orientation="vertical" aria-label="Resize history" aria-valuemin="0" aria-valuemax="100" title="Drag to resize" tabindex="0"></div>
+
           <div class="chat-center">
             <section class="chat-side" id="chatSide" aria-label="Changed files">
               <div class="chat-side-head" id="chatSideHead"></div>
@@ -4245,12 +4322,15 @@ select.input option { background: var(--bg-option); color: var(--text); }
             </section>
           </div>
 
+          <div class="chat-col-resizer chat-preview-resizer" id="chatPreviewResizer" role="separator" aria-orientation="vertical" aria-label="Resize file preview" aria-valuemin="0" aria-valuemax="100" title="Drag to resize" tabindex="0"></div>
+
           <section class="chat-detail" id="chatDetail" data-detail-scope="chat" aria-label="File preview"></section>
         </div>
 
         <div class="panel" id="filesPanel" role="tabpanel" aria-labelledby="tabFiles">
           <div class="files-split" id="filesSplit">
             <div class="changes-pane" id="changesPane"></div>
+            <div class="files-resizer" id="filesResizer" role="separator" aria-orientation="vertical" aria-label="Resize repository tree and file preview" aria-valuemin="0" aria-valuemax="100" title="Drag to resize" tabindex="0"></div>
             <div class="diff-pane" id="diffPane" data-detail-scope="main"></div>
           </div>
           <div class="commit-bar" id="commitBar">
@@ -6574,13 +6654,16 @@ const state = {
   branchModalOpen: false,
   branchModalQuery: "",
   branchModalBase: null,
-  paneMode: "preview",
+  paneMode: "diff",
   chatPaneMode: "preview",
   selectedFile: null,
   chatSelectedFile: null,
   chatTreeCollapsed: new Set(),
   chatPreviewOpen: false,
   chatSideHeight: null,
+  chatHistoryWidth: null,
+  chatPreviewWidth: null,
+  filesPaneWidth: null,
   chatCommitSha: null,
   chatCommitMessage: "",
   chatCommitFiles: [],
@@ -7173,7 +7256,7 @@ const ZH = {
   "Remove prompt": "移除提示词",
   "No custom prompts yet.": "还没有自定义提示词。",
   "Short title": "简短标题",
-  "Each prompt has a short title for its chip above the chat input; clicking sends the full prompt to the Pi agent.": "每条提示词含一个简短标题，显示在对话输入框上方的芯片上；点击即可发送完整提示词给 Pi 智能体。",
+  "Each prompt has a short title for its chip above the chat input; clicking sends the full prompt to the Pi agent.": "每条提示词含一个简短标题，显示为对话输入框上方的快捷提示词；点击即可发送完整提示词给 Pi 智能体。",
   "About GitGlance": "关于 GitGlance",
   "A local Git client with Pi AI chat and rich file previews": "带 Pi AI 对话和丰富文件预览的本地 Git 客户端",
   "Close about dialog": "关闭关于对话框",
@@ -8360,6 +8443,10 @@ function findRepoEntry(project, path) {
   return repoEntries(project).find((entry) => entry.path === path) || null;
 }
 
+function defaultPaneMode(entry) {
+  return entry && entry.kind !== "link" && entry.change && entry.change.diff ? "diff" : "preview";
+}
+
 function renderFileTree() {
   const p = getProject();
   const pane = $("#changesPane");
@@ -8370,7 +8457,7 @@ function renderFileTree() {
 
   if (!state.selectedFile || !entries.some((entry) => entry.path === state.selectedFile)) {
     state.selectedFile = pickTreeFile(p);
-    state.paneMode = "preview";
+    state.paneMode = defaultPaneMode(findRepoEntry(p, state.selectedFile));
     expandTreeAncestors(state.selectedFile);
   }
 
@@ -8378,7 +8465,7 @@ function renderFileTree() {
   const matches = q ? entries.filter((entry) => entry.path.toLowerCase().includes(q)) : entries;
   if (q && matches.length && !matches.some((entry) => entry.path === state.selectedFile)) {
     state.selectedFile = (matches.find((entry) => entry.kind === "file") || matches[0]).path;
-    state.paneMode = "preview";
+    state.paneMode = defaultPaneMode(findRepoEntry(p, state.selectedFile));
     expandTreeAncestors(state.selectedFile);
   }
 
@@ -11441,6 +11528,7 @@ function renderChatCommitSide() {
   const panel = $("#chatPanel");
   if (!side || !head || !changes) return;
   if (panel) panel.classList.toggle("is-preview-closed", !state.chatPreviewOpen);
+  applyChatColumnWidths();
   const previousScroll = changes.scrollTop;
   const short = (state.chatCommitSha || "").slice(0, 7);
   const add = files.reduce((sum, file) => sum + file.add, 0);
@@ -11497,6 +11585,7 @@ function renderChatSide() {
   const panel = $("#chatPanel");
   if (!side || !head || !changes) return;
   if (panel) panel.classList.toggle("is-preview-closed", !state.chatPreviewOpen);
+  applyChatColumnWidths();
   const previousScroll = changes.scrollTop;
   const pct = stats.total ? Math.round((stats.staged / stats.total) * 100) : 0;
   const conflictCount = project.mergeInProgress ? project.files.filter((file) => file.status === "U").length : 0;
@@ -11642,6 +11731,228 @@ function endChatResize(event) {
 function nudgeChatSide(delta) {
   state.chatSideHeight = chatSideHeight() + delta;
   applyChatSideHeight(state.chatSideHeight);
+}
+
+/* ============================================================
+   Chat column splitters — history | changed files | preview
+   ============================================================ */
+const CHAT_HISTORY_MIN = 220;
+const CHAT_CENTER_MIN = 340;
+const CHAT_PREVIEW_MIN = 300;
+const CHAT_HISTORY_BREAKPOINT = 1240;
+let chatColumnDrag = null;
+
+function chatColumnVisible(element) {
+  return !!element && getComputedStyle(element).display !== "none";
+}
+
+function chatHistoryVisible() {
+  return chatColumnVisible($("#chatHistory"));
+}
+
+function chatPreviewVisible() {
+  return chatColumnVisible($("#chatDetail"));
+}
+
+function chatPanelWidth() {
+  const panel = $("#chatPanel");
+  return panel ? panel.getBoundingClientRect().width : 0;
+}
+
+function chatColumnLimits(edge) {
+  const total = chatPanelWidth();
+  const history = $("#chatHistory")?.getBoundingClientRect().width || 0;
+  const preview = $("#chatDetail")?.getBoundingClientRect().width || 0;
+  const others = edge === "history"
+    ? (chatPreviewVisible() ? preview : 0)
+    : (chatHistoryVisible() ? history : 0);
+  const min = edge === "history" ? CHAT_HISTORY_MIN : CHAT_PREVIEW_MIN;
+  return { min, max: Math.max(min, Math.floor(total - others - 2 - CHAT_CENTER_MIN)) };
+}
+
+function syncChatColumnResizers() {
+  const total = chatPanelWidth();
+  if (!total) return;
+  const history = $("#chatHistoryResizer");
+  const preview = $("#chatPreviewResizer");
+  if (history) {
+    const width = state.chatHistoryWidth ?? ($("#chatHistory")?.getBoundingClientRect().width || 0);
+    history.setAttribute("aria-valuenow", String(Math.round((width / total) * 100)));
+  }
+  if (preview) {
+    const width = state.chatPreviewWidth ?? ($("#chatDetail")?.getBoundingClientRect().width || 0);
+    preview.setAttribute("aria-valuenow", String(Math.round((width / total) * 100)));
+  }
+}
+
+function applyChatColumnWidths() {
+  const panel = $("#chatPanel");
+  if (!panel) return;
+  if (state.chatHistoryWidth == null && state.chatPreviewWidth == null) {
+    panel.style.gridTemplateColumns = "";
+    syncChatColumnResizers();
+    return;
+  }
+  const total = chatPanelWidth();
+  if (!total) return;
+  if (state.chatHistoryWidth != null) {
+    const { min, max } = chatColumnLimits("history");
+    state.chatHistoryWidth = Math.round(Math.max(min, Math.min(max, state.chatHistoryWidth)));
+  }
+  if (state.chatPreviewWidth != null) {
+    const { min, max } = chatColumnLimits("preview");
+    state.chatPreviewWidth = Math.round(Math.max(min, Math.min(max, state.chatPreviewWidth)));
+  }
+  const historyCol = state.chatHistoryWidth != null
+    ? `${state.chatHistoryWidth}px`
+    : (window.innerWidth <= CHAT_HISTORY_BREAKPOINT ? "minmax(340px, 1.1fr)" : "minmax(230px, 0.82fr)");
+  const centerCol = window.innerWidth <= CHAT_HISTORY_BREAKPOINT ? "minmax(340px, 1.1fr)" : "minmax(360px, 1.2fr)";
+  const previewCol = state.chatPreviewWidth != null ? `${state.chatPreviewWidth}px` : "minmax(320px, 1fr)";
+  if (chatHistoryVisible() && chatPreviewVisible()) {
+    panel.style.gridTemplateColumns = `${historyCol} 1px ${centerCol} 1px ${previewCol}`;
+  } else if (chatHistoryVisible()) {
+    panel.style.gridTemplateColumns = `${historyCol} 1px ${centerCol}`;
+  } else if (chatPreviewVisible()) {
+    panel.style.gridTemplateColumns = `${centerCol} 1px ${previewCol}`;
+  } else {
+    panel.style.gridTemplateColumns = "";
+  }
+  syncChatColumnResizers();
+}
+
+function seedChatColumnWidths(edge) {
+  if (edge === "history") {
+    if (state.chatHistoryWidth == null) state.chatHistoryWidth = $("#chatHistory")?.getBoundingClientRect().width || 0;
+    if (chatPreviewVisible() && state.chatPreviewWidth == null) state.chatPreviewWidth = $("#chatDetail")?.getBoundingClientRect().width || 0;
+  } else {
+    if (state.chatPreviewWidth == null) state.chatPreviewWidth = $("#chatDetail")?.getBoundingClientRect().width || 0;
+    if (chatHistoryVisible() && state.chatHistoryWidth == null) state.chatHistoryWidth = $("#chatHistory")?.getBoundingClientRect().width || 0;
+  }
+  applyChatColumnWidths();
+}
+
+function startChatColumnResize(event, edge) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  seedChatColumnWidths(edge);
+  const resizer = event.currentTarget;
+  const startWidth = edge === "history"
+    ? ($("#chatHistory")?.getBoundingClientRect().width || 0)
+    : ($("#chatDetail")?.getBoundingClientRect().width || 0);
+  chatColumnDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth, edge };
+  resizer.setPointerCapture?.(event.pointerId);
+  resizer.classList.add("is-dragging");
+  document.body.classList.add("is-resizing-chat-cols");
+}
+
+function moveChatColumnResize(event) {
+  if (!chatColumnDrag || event.pointerId !== chatColumnDrag.pointerId) return;
+  event.preventDefault();
+  const delta = event.clientX - chatColumnDrag.startX;
+  if (chatColumnDrag.edge === "history") state.chatHistoryWidth = chatColumnDrag.startWidth + delta;
+  else state.chatPreviewWidth = chatColumnDrag.startWidth + delta;
+  applyChatColumnWidths();
+}
+
+function endChatColumnResize(event) {
+  const drag = chatColumnDrag;
+  if (!drag) return;
+  if (event && event.pointerId !== drag.pointerId) return;
+  $$(".chat-col-resizer").forEach((resizer) => {
+    if (resizer.hasPointerCapture?.(drag.pointerId)) resizer.releasePointerCapture(drag.pointerId);
+    resizer.classList.remove("is-dragging");
+  });
+  document.body.classList.remove("is-resizing-chat-cols");
+  chatColumnDrag = null;
+}
+
+function nudgeChatColumn(edge, delta) {
+  seedChatColumnWidths(edge);
+  if (edge === "history") state.chatHistoryWidth = ($("#chatHistory")?.getBoundingClientRect().width || 0) + delta;
+  else state.chatPreviewWidth = ($("#chatDetail")?.getBoundingClientRect().width || 0) + delta;
+  applyChatColumnWidths();
+}
+
+/* ============================================================
+   File tree split — drag the divider between the repository tree
+   and the file preview
+   ============================================================ */
+const FILES_LEFT_MIN = 260;
+const FILES_RIGHT_MIN = 320;
+const FILES_SPLIT_BREAKPOINT = 900;
+let filesResizeDrag = null;
+
+function filesSplitLimits() {
+  const split = $("#filesSplit");
+  const total = split ? split.getBoundingClientRect().width : 0;
+  return { total, min: FILES_LEFT_MIN, max: Math.max(FILES_LEFT_MIN, Math.floor(total) - FILES_RIGHT_MIN - 1) };
+}
+
+function filesPaneWidth() {
+  const pane = $("#changesPane");
+  return pane ? pane.getBoundingClientRect().width : 0;
+}
+
+function syncFilesResizerA11y(width) {
+  const resizer = $("#filesResizer");
+  const { total } = filesSplitLimits();
+  if (!resizer || !total) return;
+  resizer.setAttribute("aria-valuenow", String(Math.round((width / total) * 100)));
+}
+
+function applyFilesPaneWidth(width) {
+  const pane = $("#changesPane");
+  const { total, min, max } = filesSplitLimits();
+  if (!pane || !total) return;
+  const clamped = Math.round(Math.max(min, Math.min(max, width)));
+  pane.style.width = `${clamped}px`;
+  pane.style.minWidth = "0";
+  pane.style.maxWidth = "none";
+  syncFilesResizerA11y(clamped);
+}
+
+function clearFilesPaneWidth() {
+  const pane = $("#changesPane");
+  if (!pane) return;
+  pane.style.width = "";
+  pane.style.minWidth = "";
+  pane.style.maxWidth = "";
+}
+
+function startFilesResize(event) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const resizer = event.currentTarget;
+  filesResizeDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth: filesPaneWidth() };
+  resizer.setPointerCapture?.(event.pointerId);
+  resizer.classList.add("is-dragging");
+  document.body.classList.add("is-resizing-files");
+}
+
+function moveFilesResize(event) {
+  if (!filesResizeDrag || event.pointerId !== filesResizeDrag.pointerId) return;
+  event.preventDefault();
+  state.filesPaneWidth = filesResizeDrag.startWidth + event.clientX - filesResizeDrag.startX;
+  applyFilesPaneWidth(state.filesPaneWidth);
+}
+
+function endFilesResize(event) {
+  if (!filesResizeDrag) return;
+  if (event && event.pointerId !== filesResizeDrag.pointerId) return;
+  const resizer = $("#filesResizer");
+  if (resizer) {
+    if (resizer.hasPointerCapture?.(filesResizeDrag.pointerId)) {
+      resizer.releasePointerCapture(filesResizeDrag.pointerId);
+    }
+    resizer.classList.remove("is-dragging");
+  }
+  document.body.classList.remove("is-resizing-files");
+  filesResizeDrag = null;
+}
+
+function nudgeFilesPane(delta) {
+  state.filesPaneWidth = filesPaneWidth() + delta;
+  applyFilesPaneWidth(state.filesPaneWidth);
 }
 
 function navigateChatHistory(direction, input) {
@@ -11813,7 +12124,7 @@ function selectProject(id) {
   state.chatTreeCollapsed = new Set();
   const p = getProject();
   state.selectedFile = pickTreeFile(p);
-  state.paneMode = "preview";
+  state.paneMode = defaultPaneMode(findRepoEntry(p, state.selectedFile));
   state.chatSelectedFile = pickChatFile(p);
   state.chatPreviewOpen = false;
   state.chatPaneMode = "preview";
@@ -11879,10 +12190,12 @@ function toggleSidebar() {
    Actions
    ============================================================ */
 function selectFile(path) {
-  if (state.selectedFile === path && state.paneMode === "preview") return;
+  const entry = findRepoEntry(getProject(), path);
+  const mode = defaultPaneMode(entry);
+  if (state.selectedFile === path && state.paneMode === mode) return;
   state.selectedFile = path;
-  // Clicking a file path always opens its content preview.
-  state.paneMode = "preview";
+  // Changed files open on Changes; clean files fall back to Preview.
+  state.paneMode = mode;
   expandTreeAncestors(path);
   renderFileTree();
 }
@@ -12480,6 +12793,65 @@ function init() {
   window.addEventListener("resize", () => {
     if (state.chatSideHeight != null) applyChatSideHeight(state.chatSideHeight);
     else syncChatResizerA11y(chatSideHeight());
+    applyChatColumnWidths();
+  });
+
+  // Chat column splitters: history | changed files | preview
+  for (const [id, edge] of [["#chatHistoryResizer", "history"], ["#chatPreviewResizer", "preview"]]) {
+    const resizer = $(id);
+    resizer.addEventListener("pointerdown", (e) => startChatColumnResize(e, edge));
+    resizer.addEventListener("pointermove", moveChatColumnResize);
+    resizer.addEventListener("pointerup", endChatColumnResize);
+    resizer.addEventListener("pointercancel", endChatColumnResize);
+    resizer.addEventListener("lostpointercapture", endChatColumnResize);
+    resizer.addEventListener("keydown", (e) => {
+      const step = e.shiftKey ? 48 : 16;
+      const sign = edge === "history" ? 1 : -1;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        nudgeChatColumn(edge, -step * sign);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        nudgeChatColumn(edge, step * sign);
+      } else if (e.key === "Home" || e.key === "End") {
+        e.preventDefault();
+        seedChatColumnWidths(edge);
+        const limits = chatColumnLimits(edge);
+        if (edge === "history") state.chatHistoryWidth = e.key === "Home" ? limits.min : limits.max;
+        else state.chatPreviewWidth = e.key === "Home" ? limits.min : limits.max;
+        applyChatColumnWidths();
+      }
+    });
+  }
+
+  // File tree splitter between the repository tree and the file preview
+  const filesResizer = $("#filesResizer");
+  filesResizer.addEventListener("pointerdown", startFilesResize);
+  filesResizer.addEventListener("pointermove", moveFilesResize);
+  filesResizer.addEventListener("pointerup", endFilesResize);
+  filesResizer.addEventListener("pointercancel", endFilesResize);
+  filesResizer.addEventListener("lostpointercapture", endFilesResize);
+  filesResizer.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 48 : 16;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      nudgeFilesPane(-step);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      nudgeFilesPane(step);
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      state.filesPaneWidth = e.key === "Home" ? filesSplitLimits().min : filesSplitLimits().max;
+      applyFilesPaneWidth(state.filesPaneWidth);
+    }
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth <= FILES_SPLIT_BREAKPOINT) {
+      clearFilesPaneWidth();
+      return;
+    }
+    if (state.filesPaneWidth != null) applyFilesPaneWidth(state.filesPaneWidth);
+    else syncFilesResizerA11y(filesPaneWidth());
   });
 
   // Chat suggestions, file references, and copy actions
@@ -13172,12 +13544,14 @@ function init() {
   // Set initial selection
   const initial = getProject();
   state.selectedFile = pickTreeFile(initial);
-  state.paneMode = "preview";
+  state.paneMode = defaultPaneMode(findRepoEntry(initial, state.selectedFile));
   state.chatSelectedFile = pickChatFile(initial);
   state.chatPaneMode = "preview";
   $("#commitMessage").value = initial.commitDraft || "";
   renderAll();
   syncChatResizerA11y(chatSideHeight());
+  syncChatColumnResizers();
+  syncFilesResizerA11y(filesPaneWidth());
   translateUI();
   startLanguageObserver();
 }

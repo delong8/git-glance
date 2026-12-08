@@ -144,10 +144,18 @@ export interface AppState {
   statisticsDownloading: boolean;
   paneMode: PaneMode;
   chatPaneMode: PaneMode;
+  /** Width in px of the repository tree pane; null keeps the CSS default. */
+  filesPaneWidth: number | null;
   selectedFile: string | null;
   chatSelectedFile: string | null;
   chatTreeCollapsed: Set<string>;
   chatPreviewOpen: boolean;
+  /** Height in px of the changed-file tree above the chat; null keeps the CSS default. */
+  chatSideHeight: number | null;
+  /** Width in px of the history column; null keeps the CSS default. */
+  chatHistoryWidth: number | null;
+  /** Width in px of the file preview column; null keeps the CSS default. */
+  chatPreviewWidth: number | null;
   /** Commit selected in the history column; null means the working tree. */
   chatCommitSha: string | null;
   chatCommitMessage: string;

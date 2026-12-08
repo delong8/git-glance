@@ -349,12 +349,16 @@ const state: AppState = {
   statisticsLoading: false,
   statisticsError: null,
   statisticsDownloading: false,
-  paneMode: 'preview',
+  paneMode: 'diff',
   chatPaneMode: 'preview',
+  filesPaneWidth: null,
   selectedFile: null,
   chatSelectedFile: null,
   chatTreeCollapsed: new Set<string>(),
   chatPreviewOpen: false,
+  chatSideHeight: null,
+  chatHistoryWidth: null,
+  chatPreviewWidth: null,
   chatCommitSha: null,
   chatCommitMessage: '',
   chatCommitFiles: [],
@@ -714,6 +718,10 @@ function entryForPath(filePath: string): RepoEntry | null {
   return state.repo._entryMap?.get(filePath) || null;
 }
 
+function defaultPaneMode(entry: RepoEntry | null): PaneMode {
+  return canDiffEntry(entry, entry?.change || null) ? 'diff' : 'preview';
+}
+
 function changeForPath(filePath: string): GitStatusFile | null {
   return state.repo?.files.find((file) => file.path === filePath) || null;
 }
@@ -883,6 +891,8 @@ async function boot(): Promise<void> {
     }
     const target = bootstrap.activeRepo || state.repos[0]?.path;
     await loadRepo(target, { initial: true });
+    syncChatResizerA11y(chatSideHeight());
+    applyChatColumnWidths();
   } catch (error) {
     showBootError(error);
   }
@@ -959,7 +969,7 @@ async function loadRepo(repoPath: string | null | undefined, { initial = false }
     mergeSummaryFromSnapshot(snapshot);
 
     state.selectedFile = pickTreeFile(state.repo);
-    state.paneMode = 'preview';
+    state.paneMode = defaultPaneMode(state.selectedFile ? entryForPath(state.selectedFile) : null);
     state.treeExpanded = new Set<string>();
     state.chatTreeCollapsed = new Set<string>();
     state.chatPreviewOpen = false;
@@ -1621,11 +1631,11 @@ function renderFileTree() {
   if (!entries.length) state.selectedFile = null;
   if (state.selectedFile && !entries.some((entry) => entry.path === state.selectedFile)) {
     state.selectedFile = pickTreeFile(repo);
-    state.paneMode = 'preview';
+    state.paneMode = defaultPaneMode(state.selectedFile ? entryForPath(state.selectedFile) : null);
   }
   if (!state.selectedFile && entries.length) {
     state.selectedFile = pickTreeFile(repo);
-    state.paneMode = 'preview';
+    state.paneMode = defaultPaneMode(state.selectedFile ? entryForPath(state.selectedFile) : null);
     expandTreeAncestors(state.selectedFile);
   }
 
@@ -1633,7 +1643,7 @@ function renderFileTree() {
   const matches = query ? entries.filter((entry) => entry.path.toLowerCase().includes(query)) : entries;
   if (query && matches.length && !matches.some((entry) => entry.path === state.selectedFile)) {
     state.selectedFile = (matches.find((entry) => entry.kind === 'file') || matches[0]).path;
-    state.paneMode = 'preview';
+    state.paneMode = defaultPaneMode(entryForPath(state.selectedFile));
     expandTreeAncestors(state.selectedFile);
   }
 
@@ -5353,6 +5363,7 @@ function renderChatSide(): void {
   const panel = $('#chatPanel');
   if (!side || !head || !changes) return;
   panel?.classList.toggle('is-preview-closed', !state.chatPreviewOpen);
+  applyChatColumnWidths();
   const previousScroll = changes.scrollTop;
   const pct = files.length ? Math.round((staged / files.length) * 100) : 0;
   const conflictCount = repo.mergeInProgress ? files.filter((file) => file.status === 'U').length : 0;
@@ -5427,6 +5438,7 @@ function renderChatCommitSide(): void {
   const panel = $('#chatPanel');
   if (!side || !head || !changes) return;
   panel?.classList.toggle('is-preview-closed', !state.chatPreviewOpen);
+  applyChatColumnWidths();
   const previousScroll = changes.scrollTop;
   const short = (state.chatCommitSha || '').slice(0, 7);
   const add = files.reduce((sum, file) => sum + file.add, 0);
@@ -5950,9 +5962,11 @@ function renderDiffBody(diff: string): string {
 
 function selectFile(filePath: string): void {
   if (!state.repo) return;
-  if (state.selectedFile === filePath && state.paneMode === 'preview') return;
+  const mode = defaultPaneMode(entryForPath(filePath));
+  if (state.selectedFile === filePath && state.paneMode === mode) return;
   state.selectedFile = filePath;
-  state.paneMode = 'preview';
+  // Changed files open on Changes; clean files fall back to Preview.
+  state.paneMode = mode;
   expandTreeAncestors(filePath);
   renderFileTree();
 }
@@ -5962,6 +5976,295 @@ function setPaneMode(scope: DetailScope, mode: PaneMode): void {
   else if (state.chatCommitSha) state.chatCommitPaneMode = mode;
   else state.chatPaneMode = mode;
   renderDetail(scope, { force: true });
+}
+
+/* ============================================================
+   File tree split — drag the divider between the repository tree
+   and the file preview
+   ============================================================ */
+const FILES_LEFT_MIN = 260;
+const FILES_RIGHT_MIN = 320;
+const FILES_SPLIT_BREAKPOINT = 900;
+let filesResizeDrag: { pointerId: number; startX: number; startWidth: number } | null = null;
+
+function filesSplitLimits(): { total: number; min: number; max: number } {
+  const total = $('#filesSplit')?.getBoundingClientRect().width || 0;
+  return { total, min: FILES_LEFT_MIN, max: Math.max(FILES_LEFT_MIN, Math.floor(total) - FILES_RIGHT_MIN - 1) };
+}
+
+function filesPaneWidth(): number {
+  return $('#changesPane')?.getBoundingClientRect().width || 0;
+}
+
+function syncFilesResizerA11y(width: number): void {
+  const resizer = $('#filesResizer');
+  const { total } = filesSplitLimits();
+  if (!resizer || !total) return;
+  resizer.setAttribute('aria-valuenow', String(Math.round((width / total) * 100)));
+}
+
+function applyFilesPaneWidth(width: number): void {
+  const pane = $('#changesPane');
+  const { total, min, max } = filesSplitLimits();
+  if (!pane || !total) return;
+  const clamped = Math.round(Math.max(min, Math.min(max, width)));
+  pane.style.width = `${clamped}px`;
+  pane.style.minWidth = '0';
+  pane.style.maxWidth = 'none';
+  syncFilesResizerA11y(clamped);
+}
+
+function clearFilesPaneWidth(): void {
+  const pane = $('#changesPane');
+  if (!pane) return;
+  pane.style.width = '';
+  pane.style.minWidth = '';
+  pane.style.maxWidth = '';
+}
+
+function startFilesResize(event: PointerEvent): void {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const resizer = event.currentTarget as HTMLElement;
+  filesResizeDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth: filesPaneWidth() };
+  resizer.setPointerCapture?.(event.pointerId);
+  resizer.classList.add('is-dragging');
+  document.body.classList.add('is-resizing-files');
+}
+
+function moveFilesResize(event: PointerEvent): void {
+  if (!filesResizeDrag || event.pointerId !== filesResizeDrag.pointerId) return;
+  event.preventDefault();
+  state.filesPaneWidth = filesResizeDrag.startWidth + event.clientX - filesResizeDrag.startX;
+  applyFilesPaneWidth(state.filesPaneWidth);
+}
+
+function endFilesResize(event?: PointerEvent): void {
+  if (!filesResizeDrag) return;
+  if (event && event.pointerId !== filesResizeDrag.pointerId) return;
+  const resizer = $('#filesResizer');
+  if (resizer) {
+    if (resizer.hasPointerCapture?.(filesResizeDrag.pointerId)) {
+      resizer.releasePointerCapture(filesResizeDrag.pointerId);
+    }
+    resizer.classList.remove('is-dragging');
+  }
+  document.body.classList.remove('is-resizing-files');
+  filesResizeDrag = null;
+}
+
+function nudgeFilesPane(delta: number): void {
+  state.filesPaneWidth = filesPaneWidth() + delta;
+  applyFilesPaneWidth(state.filesPaneWidth);
+}
+
+/* ============================================================
+   Chat splitters — history | changed files | preview, plus the
+   horizontal divider between changed files and the AI chat
+   ============================================================ */
+const CHAT_SIDE_MIN = 170;
+const CHAT_CHAT_MIN = 320;
+const CHAT_HISTORY_MIN = 220;
+const CHAT_CENTER_MIN = 340;
+const CHAT_PREVIEW_MIN = 300;
+const CHAT_HISTORY_BREAKPOINT = 1240;
+const CHAT_PREVIEW_BREAKPOINT = 900;
+let chatSideDrag: { pointerId: number; startY: number; startHeight: number } | null = null;
+let chatColumnDrag: { pointerId: number; startX: number; startWidth: number; edge: 'history' | 'preview' } | null = null;
+
+function chatSideLimits(): { min: number; max: number } {
+  const total = $('.chat-center')?.getBoundingClientRect().height || 0;
+  return { min: CHAT_SIDE_MIN, max: Math.max(CHAT_SIDE_MIN, Math.floor(total) - CHAT_CHAT_MIN - 1) };
+}
+
+function chatSideHeight(): number {
+  return $('#chatSide')?.getBoundingClientRect().height || 0;
+}
+
+function syncChatResizerA11y(height: number): void {
+  const resizer = $('#chatResizer');
+  const total = $('.chat-center')?.getBoundingClientRect().height || 0;
+  if (!resizer || !total) return;
+  resizer.setAttribute('aria-valuenow', String(Math.round((height / total) * 100)));
+}
+
+function applyChatSideHeight(height: number): void {
+  const side = $('#chatSide');
+  if (!side) return;
+  const { min, max } = chatSideLimits();
+  const clamped = Math.round(Math.max(min, Math.min(max, height)));
+  side.style.flex = `0 0 ${clamped}px`;
+  syncChatResizerA11y(clamped);
+}
+
+function startChatResize(event: PointerEvent): void {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const resizer = event.currentTarget as HTMLElement;
+  chatSideDrag = { pointerId: event.pointerId, startY: event.clientY, startHeight: chatSideHeight() };
+  resizer.setPointerCapture?.(event.pointerId);
+  resizer.classList.add('is-dragging');
+  document.body.classList.add('is-resizing-chat');
+}
+
+function moveChatResize(event: PointerEvent): void {
+  if (!chatSideDrag || event.pointerId !== chatSideDrag.pointerId) return;
+  event.preventDefault();
+  state.chatSideHeight = chatSideDrag.startHeight + event.clientY - chatSideDrag.startY;
+  applyChatSideHeight(state.chatSideHeight);
+}
+
+function endChatResize(event?: PointerEvent): void {
+  if (!chatSideDrag) return;
+  if (event && event.pointerId !== chatSideDrag.pointerId) return;
+  const resizer = $('#chatResizer');
+  if (resizer) {
+    if (resizer.hasPointerCapture?.(chatSideDrag.pointerId)) {
+      resizer.releasePointerCapture(chatSideDrag.pointerId);
+    }
+    resizer.classList.remove('is-dragging');
+  }
+  document.body.classList.remove('is-resizing-chat');
+  chatSideDrag = null;
+}
+
+function nudgeChatSide(delta: number): void {
+  state.chatSideHeight = chatSideHeight() + delta;
+  applyChatSideHeight(state.chatSideHeight);
+}
+
+function chatColumnVisible(element: HTMLElement | null): boolean {
+  return !!element && getComputedStyle(element).display !== 'none';
+}
+
+function chatHistoryVisible(): boolean {
+  return chatColumnVisible($('#chatHistory'));
+}
+
+function chatPreviewVisible(): boolean {
+  return chatColumnVisible($('#chatDetail'));
+}
+
+function chatPanelWidth(): number {
+  return $('#chatPanel')?.getBoundingClientRect().width || 0;
+}
+
+function chatColumnLimits(edge: 'history' | 'preview'): { min: number; max: number } {
+  const total = chatPanelWidth();
+  const history = $('#chatHistory')?.getBoundingClientRect().width || 0;
+  const preview = $('#chatDetail')?.getBoundingClientRect().width || 0;
+  const others = edge === 'history'
+    ? (chatPreviewVisible() ? preview : 0)
+    : (chatHistoryVisible() ? history : 0);
+  return {
+    min: edge === 'history' ? CHAT_HISTORY_MIN : CHAT_PREVIEW_MIN,
+    max: Math.max(edge === 'history' ? CHAT_HISTORY_MIN : CHAT_PREVIEW_MIN, Math.floor(total - others - 2 - CHAT_CENTER_MIN))
+  };
+}
+
+function syncChatColumnResizers(): void {
+  const total = chatPanelWidth();
+  if (!total) return;
+  const history = $('#chatHistoryResizer');
+  const preview = $('#chatPreviewResizer');
+  if (history) {
+    const width = state.chatHistoryWidth ?? ($('#chatHistory')?.getBoundingClientRect().width || 0);
+    history.setAttribute('aria-valuenow', String(Math.round((width / total) * 100)));
+  }
+  if (preview) {
+    const width = state.chatPreviewWidth ?? ($('#chatDetail')?.getBoundingClientRect().width || 0);
+    preview.setAttribute('aria-valuenow', String(Math.round((width / total) * 100)));
+  }
+}
+
+function applyChatColumnWidths(): void {
+  const panel = $('#chatPanel');
+  if (!panel) return;
+  if (state.chatHistoryWidth == null && state.chatPreviewWidth == null) {
+    panel.style.gridTemplateColumns = '';
+    syncChatColumnResizers();
+    return;
+  }
+  const total = chatPanelWidth();
+  if (!total) return;
+  if (state.chatHistoryWidth != null) {
+    const { min, max } = chatColumnLimits('history');
+    state.chatHistoryWidth = Math.round(Math.max(min, Math.min(max, state.chatHistoryWidth)));
+  }
+  if (state.chatPreviewWidth != null) {
+    const { min, max } = chatColumnLimits('preview');
+    state.chatPreviewWidth = Math.round(Math.max(min, Math.min(max, state.chatPreviewWidth)));
+  }
+  const historyCol = state.chatHistoryWidth != null
+    ? `${state.chatHistoryWidth}px`
+    : (window.innerWidth <= CHAT_HISTORY_BREAKPOINT ? 'minmax(340px, 1.1fr)' : 'minmax(230px, 0.82fr)');
+  const centerCol = window.innerWidth <= CHAT_HISTORY_BREAKPOINT ? 'minmax(340px, 1.1fr)' : 'minmax(360px, 1.2fr)';
+  const previewCol = state.chatPreviewWidth != null ? `${state.chatPreviewWidth}px` : 'minmax(320px, 1fr)';
+  if (chatHistoryVisible() && chatPreviewVisible()) {
+    panel.style.gridTemplateColumns = `${historyCol} 1px ${centerCol} 1px ${previewCol}`;
+  } else if (chatHistoryVisible()) {
+    panel.style.gridTemplateColumns = `${historyCol} 1px ${centerCol}`;
+  } else if (chatPreviewVisible()) {
+    panel.style.gridTemplateColumns = `${centerCol} 1px ${previewCol}`;
+  } else {
+    panel.style.gridTemplateColumns = '';
+  }
+  syncChatColumnResizers();
+}
+
+function seedChatColumnWidths(edge: 'history' | 'preview'): void {
+  if (edge === 'history') {
+    if (state.chatHistoryWidth == null) state.chatHistoryWidth = $('#chatHistory')?.getBoundingClientRect().width || 0;
+    if (chatPreviewVisible() && state.chatPreviewWidth == null) state.chatPreviewWidth = $('#chatDetail')?.getBoundingClientRect().width || 0;
+  } else {
+    if (state.chatPreviewWidth == null) state.chatPreviewWidth = $('#chatDetail')?.getBoundingClientRect().width || 0;
+    if (chatHistoryVisible() && state.chatHistoryWidth == null) state.chatHistoryWidth = $('#chatHistory')?.getBoundingClientRect().width || 0;
+  }
+  applyChatColumnWidths();
+}
+
+function startChatColumnResize(event: PointerEvent, edge: 'history' | 'preview'): void {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  seedChatColumnWidths(edge);
+  const resizer = event.currentTarget as HTMLElement;
+  const startWidth = edge === 'history'
+    ? ($('#chatHistory')?.getBoundingClientRect().width || 0)
+    : ($('#chatDetail')?.getBoundingClientRect().width || 0);
+  chatColumnDrag = { pointerId: event.pointerId, startX: event.clientX, startWidth, edge };
+  resizer.setPointerCapture?.(event.pointerId);
+  resizer.classList.add('is-dragging');
+  document.body.classList.add('is-resizing-chat-cols');
+}
+
+function moveChatColumnResize(event: PointerEvent): void {
+  if (!chatColumnDrag || event.pointerId !== chatColumnDrag.pointerId) return;
+  event.preventDefault();
+  const delta = event.clientX - chatColumnDrag.startX;
+  if (chatColumnDrag.edge === 'history') state.chatHistoryWidth = chatColumnDrag.startWidth + delta;
+  else state.chatPreviewWidth = chatColumnDrag.startWidth + delta;
+  applyChatColumnWidths();
+}
+
+function endChatColumnResize(event?: PointerEvent): void {
+  const drag = chatColumnDrag;
+  if (!drag) return;
+  if (event && event.pointerId !== drag.pointerId) return;
+  $$('.chat-col-resizer').forEach((resizer) => {
+    if (resizer.hasPointerCapture?.(drag.pointerId)) {
+      resizer.releasePointerCapture(drag.pointerId);
+    }
+    resizer.classList.remove('is-dragging');
+  });
+  document.body.classList.remove('is-resizing-chat-cols');
+  chatColumnDrag = null;
+}
+
+function nudgeChatColumn(edge: 'history' | 'preview', delta: number): void {
+  seedChatColumnWidths(edge);
+  if (edge === 'history') state.chatHistoryWidth = ($('#chatHistory')?.getBoundingClientRect().width || 0) + delta;
+  else state.chatPreviewWidth = ($('#chatDetail')?.getBoundingClientRect().width || 0) + delta;
+  applyChatColumnWidths();
 }
 
 /* ============================================================
@@ -6669,6 +6972,91 @@ function bindStaticEvents(): void {
   });
 
   $$('.tab').forEach((tab) => tab.addEventListener('click', () => switchTab(tab.dataset.tab as Tab)));
+
+  // File tree splitter between the repository tree and the file preview
+  const filesResizer = $('#filesResizer');
+  filesResizer?.addEventListener('pointerdown', startFilesResize);
+  filesResizer?.addEventListener('pointermove', moveFilesResize);
+  filesResizer?.addEventListener('pointerup', endFilesResize);
+  filesResizer?.addEventListener('pointercancel', endFilesResize);
+  filesResizer?.addEventListener('lostpointercapture', endFilesResize);
+  filesResizer?.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 48 : 16;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      nudgeFilesPane(-step);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      nudgeFilesPane(step);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      state.filesPaneWidth = event.key === 'Home' ? filesSplitLimits().min : filesSplitLimits().max;
+      applyFilesPaneWidth(state.filesPaneWidth);
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (window.innerWidth <= FILES_SPLIT_BREAKPOINT) {
+      clearFilesPaneWidth();
+      return;
+    }
+    if (state.filesPaneWidth != null) applyFilesPaneWidth(state.filesPaneWidth);
+    else syncFilesResizerA11y(filesPaneWidth());
+  });
+
+  // Chat splitters: history | changed files | preview and changed files / AI chat
+  const chatResizer = $('#chatResizer');
+  chatResizer?.addEventListener('pointerdown', startChatResize);
+  chatResizer?.addEventListener('pointermove', moveChatResize);
+  chatResizer?.addEventListener('pointerup', endChatResize);
+  chatResizer?.addEventListener('pointercancel', endChatResize);
+  chatResizer?.addEventListener('lostpointercapture', endChatResize);
+  chatResizer?.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 48 : 16;
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      nudgeChatSide(-step);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      nudgeChatSide(step);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      state.chatSideHeight = event.key === 'Home' ? chatSideLimits().min : chatSideLimits().max;
+      applyChatSideHeight(state.chatSideHeight);
+    }
+  });
+
+  for (const [id, edge] of [['#chatHistoryResizer', 'history'], ['#chatPreviewResizer', 'preview']] as const) {
+    const resizer = $(id);
+    resizer?.addEventListener('pointerdown', (event) => startChatColumnResize(event, edge));
+    resizer?.addEventListener('pointermove', moveChatColumnResize);
+    resizer?.addEventListener('pointerup', endChatColumnResize);
+    resizer?.addEventListener('pointercancel', endChatColumnResize);
+    resizer?.addEventListener('lostpointercapture', endChatColumnResize);
+    resizer?.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? 48 : 16;
+      const sign = edge === 'history' ? 1 : -1;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        nudgeChatColumn(edge, -step * sign);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        nudgeChatColumn(edge, step * sign);
+      } else if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        seedChatColumnWidths(edge);
+        const limits = chatColumnLimits(edge);
+        if (edge === 'history') state.chatHistoryWidth = event.key === 'Home' ? limits.min : limits.max;
+        else state.chatPreviewWidth = event.key === 'Home' ? limits.min : limits.max;
+        applyChatColumnWidths();
+      }
+    });
+  }
+
+  window.addEventListener('resize', () => {
+    if (state.chatSideHeight != null) applyChatSideHeight(state.chatSideHeight);
+    else syncChatResizerA11y(chatSideHeight());
+    applyChatColumnWidths();
+  });
 
   const tabSearch = $<HTMLInputElement>('#tabSearch');
   tabSearch?.addEventListener('input', () => {

@@ -414,9 +414,55 @@ try {
   await window.locator('#chatChanges [data-chat-file="README.md"]').click();
   await window.waitForFunction(() => document.querySelector('#chatDetail .text-code')?.textContent?.includes('Uncommitted for the working tree.'), null, { timeout: 15_000 });
 
+  // Chat splitters: history | changed files | preview and changed files / AI chat.
+  async function dragInApp(selector, dx, dy = 0) {
+    const box = await window.locator(selector).boundingBox();
+    if (!box) throw new Error(`Splitter ${selector} is missing.`);
+    const x = box.x + box.width / 2;
+    const y = box.y + Math.min(box.height / 2, 200);
+    await window.mouse.move(x, y);
+    await window.mouse.down();
+    await window.mouse.move(x + dx, y + dy, { steps: 6 });
+    await window.mouse.up();
+  }
+  const historyBefore = await window.locator('#chatHistory').evaluate((el) => el.getBoundingClientRect().width);
+  await dragInApp('#chatHistoryResizer', 70);
+  const historyAfter = await window.locator('#chatHistory').evaluate((el) => el.getBoundingClientRect().width);
+  if (!(historyAfter > historyBefore + 30)) {
+    throw new Error(`Dragging the chat history splitter did not resize it (${historyBefore} → ${historyAfter}).`);
+  }
+  const previewBefore = await window.locator('#chatDetail').evaluate((el) => el.getBoundingClientRect().width);
+  await dragInApp('#chatPreviewResizer', -60);
+  const previewAfter = await window.locator('#chatDetail').evaluate((el) => el.getBoundingClientRect().width);
+  if (!(previewAfter < previewBefore - 30)) {
+    throw new Error(`Dragging the chat preview splitter did not resize it (${previewBefore} → ${previewAfter}).`);
+  }
+  const sideBefore = await window.locator('#chatSide').evaluate((el) => el.getBoundingClientRect().height);
+  await dragInApp('#chatResizer', 0, -50);
+  const sideAfter = await window.locator('#chatSide').evaluate((el) => el.getBoundingClientRect().height);
+  if (!(sideAfter < sideBefore - 20)) {
+    throw new Error(`Dragging the changed-file/chat splitter did not resize it (${sideBefore} → ${sideAfter}).`);
+  }
+
   await window.locator('#tabFiles').click();
   await window.waitForSelector('#filesPanel.is-active', { timeout: 10_000 });
   await window.locator('[data-file="README.md"]').click();
+  await window.waitForSelector('#diffPane [data-pane-mode="diff"].is-active', { timeout: 10_000 });
+  if (!(await window.locator('#diffPane .diff-body').count())) {
+    throw new Error('Selecting a changed file did not open the Changes view by default.');
+  }
+  const splitBefore = await window.locator('#changesPane').evaluate((el) => el.getBoundingClientRect().width);
+  const splitBox = await window.locator('#filesResizer').boundingBox();
+  if (!splitBox) throw new Error('The file tree splitter is missing.');
+  await window.mouse.move(splitBox.x + splitBox.width / 2, splitBox.y + 200);
+  await window.mouse.down();
+  await window.mouse.move(splitBox.x + splitBox.width / 2 + 80, splitBox.y + 200, { steps: 6 });
+  await window.mouse.up();
+  const splitAfter = await window.locator('#changesPane').evaluate((el) => el.getBoundingClientRect().width);
+  if (!(splitAfter > splitBefore + 40)) {
+    throw new Error(`Dragging the file tree splitter did not resize the repository pane (${splitBefore} → ${splitAfter}).`);
+  }
+  await window.locator('#diffPane [data-pane-mode="preview"]').click();
   await window.waitForSelector('#diffPane .text-code', { timeout: 15_000 });
   const previewText = await window.locator('#diffPane .text-code').innerText();
   if (!previewText.includes('Smoke repository')) throw new Error('README preview did not load.');

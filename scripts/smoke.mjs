@@ -432,10 +432,15 @@ try {
     throw new Error(`Dragging the chat history splitter did not resize it (${historyBefore} → ${historyAfter}).`);
   }
   const previewBefore = await window.locator('#chatDetail').evaluate((el) => el.getBoundingClientRect().width);
-  await dragInApp('#chatPreviewResizer', -60);
+  const previewDividerBefore = await window.locator('#chatPreviewResizer').evaluate((el) => el.getBoundingClientRect().x);
+  await dragInApp('#chatPreviewResizer', 60);
   const previewAfter = await window.locator('#chatDetail').evaluate((el) => el.getBoundingClientRect().width);
+  const previewDividerAfter = await window.locator('#chatPreviewResizer').evaluate((el) => el.getBoundingClientRect().x);
   if (!(previewAfter < previewBefore - 30)) {
     throw new Error(`Dragging the chat preview splitter did not resize it (${previewBefore} → ${previewAfter}).`);
+  }
+  if (!(previewDividerAfter > previewDividerBefore + 30)) {
+    throw new Error(`Dragging the chat preview splitter moved it the wrong way (${previewDividerBefore} → ${previewDividerAfter}).`);
   }
   const sideBefore = await window.locator('#chatSide').evaluate((el) => el.getBoundingClientRect().height);
   await dragInApp('#chatResizer', 0, -50);

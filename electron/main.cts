@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, shell } from 'electron';
 import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
@@ -8,6 +8,7 @@ import { ConfigStore, isLanguageMode, isThemeMode, normalizeCustomPrompts, norma
 import * as git from './lib/git.cjs';
 import { PreviewService } from './lib/preview.cjs';
 import { PiService } from './lib/pi.cjs';
+import { createRendererSecurity } from './lib/security.cjs';
 import type {
   AppSettings,
   AutoFetchInterval,
@@ -62,57 +63,10 @@ if (process.env.GITGLANCE_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.GITGLANCE_USER_DATA));
 }
 
-/**
- * Resolve the development renderer URL. Loading a dev-server page hands the
- * renderer's full preload API to whatever HTML that server returns, so the
- * variable is only honored by an unpackaged build and only for http(s).
- */
-function resolveDevServerUrl(value: string | undefined): string | null {
-  if (!value || app.isPackaged) {
-    if (value && app.isPackaged) {
-      console.warn('GitGlance: ignoring VITE_DEV_SERVER_URL in a packaged build.');
-    }
-    return null;
-  }
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      console.warn('GitGlance: ignoring VITE_DEV_SERVER_URL with an unsupported protocol.');
-      return null;
-    }
-    return url.href;
-  } catch {
-    console.warn('GitGlance: ignoring malformed VITE_DEV_SERVER_URL.');
-    return null;
-  }
-}
-
-const devServerUrl = resolveDevServerUrl(process.env.VITE_DEV_SERVER_URL);
-const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
+const security = createRendererSecurity(process.env.VITE_DEV_SERVER_URL);
+const devServerUrl = security.devServerUrl;
 const isDev = !!devServerUrl;
 const distDir = path.join(__dirname, '..', 'dist');
-
-/**
- * Renderer Content Security Policy. `frame-ancestors` is ignored in a meta
- * tag, so the policy rides on the `app://` response headers; the dev server
- * sends the same policy with its HMR WebSocket origin added (vite.config.mjs).
- * `connect-src` stays on 'self': the renderer talks to the main process over
- * IPC, so an injected script gets no outbound WebSocket channel.
- */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "worker-src 'self' blob:",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "form-action 'none'",
-  "object-src 'none'",
-  "base-uri 'self'"
-].join('; ');
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -159,34 +113,6 @@ const PULL_STRATEGIES: readonly PullStrategy[] = ['merge', 'rebase', 'ff-only'];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Only bundled app:// assets and, in development, the dev server may load. */
-function isAllowedRendererUrl(url: string): boolean {
-  try {
-    const target = new URL(url);
-    if (target.protocol === 'app:') return target.host === 'bundle';
-    return devServerOrigin !== null && target.origin === devServerOrigin;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Deny every renderer permission by default. Only the sanitized clipboard write
- * behind the copy buttons is granted, and only to the bundled app (or the dev
- * server while developing), so a page that somehow navigated elsewhere cannot
- * reach the camera, microphone, screen, notification, or geolocation APIs.
- */
-function configureSessionPermissions(): void {
-  const allowed = (permission: string, source: string | undefined): boolean =>
-    permission === 'clipboard-sanitized-write' && isAllowedRendererUrl(source || '');
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    callback(allowed(permission, details.requestingUrl));
-  });
-  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
-    return allowed(permission, requestingOrigin);
-  });
 }
 
 function windowBackground(theme: ThemeMode): string {
@@ -250,7 +176,7 @@ function registerAppProtocol(): void {
         headers: {
           'content-type': mime,
           'cache-control': 'no-cache',
-          'content-security-policy': CONTENT_SECURITY_POLICY
+          'content-security-policy': security.policy
         }
       });
     } catch {
@@ -916,13 +842,7 @@ function createWindow(): void {
   });
   mainWindow = window;
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  window.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedRendererUrl(url)) event.preventDefault();
-  });
+  security.guardRendererNavigation(window.webContents);
   window.webContents.on('did-finish-load', () => {
     if (window.isDestroyed()) return;
     window.webContents.setZoomFactor(config.getUiSettings().zoom ?? 1);
@@ -1087,7 +1007,7 @@ if (!gotLock) {
     registerIpc();
     createApplicationMenu();
     await addReposFromArgs();
-    configureSessionPermissions();
+    security.configureSessionPermissions();
     createWindow();
 
     app.on('activate', () => {

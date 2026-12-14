@@ -171,7 +171,15 @@ interface SpawnCollectOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeout?: number;
+  maxOutputBytes?: number;
 }
+
+/**
+ * LibreOffice prints a handful of warnings at most. A document that floods the
+ * pipes is broken or hostile, so cap each stream instead of buffering its
+ * output in memory.
+ */
+const MAX_SPAWN_OUTPUT_BYTES = 1024 * 1024;
 
 function spawnCollect(command: string, args: string[], options: SpawnCollectOptions = {}): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -181,23 +189,49 @@ function spawnCollect(command: string, args: string[], options: SpawnCollectOpti
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     });
-    let stdout = '';
-    let stderr = '';
+    const limit = options.maxOutputBytes ?? MAX_SPAWN_OUTPUT_BYTES;
+    const chunks: { stdout: Buffer[]; stderr: Buffer[] } = { stdout: [], stderr: [] };
+    let buffered = 0;
+    let overflowed = false;
     let timedOut = false;
+
+    const append = (stream: 'stdout' | 'stderr', chunk: Buffer): void => {
+      if (overflowed) return;
+      const room = limit - buffered;
+      if (room <= 0) {
+        overflowed = true;
+        child.kill('SIGKILL');
+        return;
+      }
+      const slice = chunk.length > room ? chunk.subarray(0, room) : chunk;
+      chunks[stream].push(slice);
+      buffered += slice.length;
+      if (buffered >= limit) {
+        overflowed = true;
+        child.kill('SIGKILL');
+      }
+    };
+
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
     }, options.timeout || 120_000);
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString(); });
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    child.stdout.on('data', (chunk: Buffer) => append('stdout', chunk));
+    child.stderr.on('data', (chunk: Buffer) => append('stderr', chunk));
     child.on('error', (error) => {
       clearTimeout(timer);
       reject(error);
     });
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
+      const stdout = Buffer.concat(chunks.stdout).toString();
+      const stderr = Buffer.concat(chunks.stderr).toString();
       if (timedOut) {
         reject(makePreviewError('Document conversion timed out.'));
+        return;
+      }
+      if (overflowed) {
+        reject(makePreviewError('Document conversion produced too much output.'));
         return;
       }
       if (code !== 0) {
@@ -207,6 +241,31 @@ function spawnCollect(command: string, args: string[], options: SpawnCollectOpti
       resolve({ stdout, stderr });
     });
   });
+}
+
+/**
+ * macOS: run the converter inside a Seatbelt sandbox. LibreOffice parses
+ * untrusted documents, so deny outbound network access and confine writes to
+ * the scratch directory. The system temp directory stays writable because
+ * LibreOffice creates its UNO pipes there.
+ */
+async function sandboxedSoffice(
+  soffice: string,
+  args: string[],
+  workDir: string
+): Promise<{ command: string; args: string[] }> {
+  if (process.platform !== 'darwin') return { command: soffice, args };
+  const realWorkDir = await fs.realpath(workDir).catch(() => workDir);
+  const quote = (value: string): string => value.replace(/[\\"]/g, (char) => `\\${char}`);
+  const profile = [
+    '(version 1)',
+    '(allow default)',
+    '(deny network-outbound)',
+    '(allow network-outbound (remote unix-socket))',
+    '(deny file-write*)',
+    `(allow file-write* (subpath "${quote(realWorkDir)}") (subpath "/private/tmp"))`
+  ].join('\n');
+  return { command: '/usr/bin/sandbox-exec', args: ['-p', profile, soffice, ...args] };
 }
 
 interface ConversionResult {
@@ -289,7 +348,8 @@ export class PreviewService {
           outDir,
           sourceCopy
         ];
-        await spawnCollect(soffice, args, { cwd: workDir, timeout: 120_000 });
+        const sandbox = await sandboxedSoffice(soffice, args, workDir);
+        await spawnCollect(sandbox.command, sandbox.args, { cwd: workDir, timeout: 120_000 });
         const outputs = await fs.readdir(outDir).catch(() => []);
         const pdfName = outputs.find((name) => name.toLowerCase().endsWith('.pdf'));
         if (!pdfName) throw makePreviewError('LibreOffice did not produce a PDF preview.');

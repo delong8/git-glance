@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import path from 'node:path';
+import type { Stats } from 'node:fs';
 import type {
   BranchInfo,
   CommitResult,
@@ -2198,22 +2199,61 @@ export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]
   }
 }
 
+let ignoreQueue: Promise<void> = Promise.resolve();
+
 /** Appends a pattern to the repository's root `.gitignore`, skipping duplicates. */
 export async function ignoreFile(repoPath: string, pattern: string): Promise<GitIgnoreResult> {
+  // Serialize the read-modify-write so two rapid "Ignore" actions cannot both
+  // read the same contents and silently drop one of the patterns.
+  const result = ignoreQueue.then(() => appendIgnorePattern(repoPath, pattern));
+  ignoreQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+async function appendIgnorePattern(repoPath: string, pattern: string): Promise<GitIgnoreResult> {
   const cleanPattern = String(pattern || '').trim();
   if (!cleanPattern) throw new Error('An ignore pattern is required');
   if (/[\r\n]/.test(cleanPattern)) throw new Error('The ignore pattern must be a single line');
   const gitignorePath = path.join(repoPath, '.gitignore');
-  let contents = '';
+  // A cloned repository can ship `.gitignore` as a symbolic link to a file
+  // outside the working tree (for example ~/.zshrc), and writing through that
+  // link would append repository-controlled lines to a user file. Only regular
+  // files are updated, and the replacement is atomic so a concurrent symlink
+  // swap cannot redirect the write either.
+  let existing: Stats | null = null;
   try {
+    existing = await fs.lstat(gitignorePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  if (existing?.isSymbolicLink()) {
+    throw new Error('The repository .gitignore is a symbolic link. Replace it with a regular file before ignoring files.');
+  }
+  if (existing && !existing.isFile()) {
+    throw new Error('The repository .gitignore is not a regular file.');
+  }
+  let contents = '';
+  if (existing) {
     contents = await fs.readFile(gitignorePath, 'utf8');
-  } catch {
-    /* a missing .gitignore starts empty */
   }
   const present = contents.split(/\r?\n/).some((line) => line.trim() === cleanPattern);
   if (present) return { pattern: cleanPattern, added: false };
   const separator = contents.length && !contents.endsWith('\n') ? '\n' : '';
-  await fs.writeFile(gitignorePath, `${contents}${separator}${cleanPattern}\n`, 'utf8');
+  const next = `${contents}${separator}${cleanPattern}\n`;
+  // Rename replaces a link instead of following it, so writing a sibling temp
+  // file first keeps the update inside the repository even under a race.
+  const tmp = `${gitignorePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+  try {
+    await fs.writeFile(tmp, next, {
+      encoding: 'utf8',
+      mode: existing ? existing.mode & 0o777 : 0o644,
+      flag: 'wx'
+    });
+    await fs.rename(tmp, gitignorePath);
+  } catch (error) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
   return { pattern: cleanPattern, added: true };
 }
 

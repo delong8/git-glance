@@ -27,58 +27,59 @@ function resolveDevServerUrl(value: string | undefined): string | null {
   }
 }
 
-interface RendererSecurity {
+/**
+ * Renderer security policy: the CSP served with every app:// response, the
+ * permissions granted to it, and the URLs it may load. Construct once at
+ * startup; a packaged build ignores the dev-server URL.
+ */
+export class RendererSecurity {
   /** Approved dev-server URL; null when the packaged app serves its own bundle. */
-  devServerUrl: string | null;
+  readonly devServerUrl: string | null;
   /** CSP sent with every app:// response; the dev server reuses it. */
-  policy: string;
-  /** Deny every renderer permission by default. */
-  configureSessionPermissions(): void;
+  readonly policy = rendererCsp("'self'");
+  private readonly devServerOrigin: string | null;
+
+  constructor(rawDevServerUrl: string | undefined) {
+    this.devServerUrl = resolveDevServerUrl(rawDevServerUrl);
+    this.devServerOrigin = this.devServerUrl ? new URL(this.devServerUrl).origin : null;
+  }
+
+  /**
+   * Only the sanitized clipboard write behind the copy buttons is granted,
+   * and only to the bundled app (or the dev server while developing), so a
+   * page that navigated elsewhere cannot reach the camera, microphone,
+   * screen, notification, or geolocation APIs.
+   */
+  configureSessionPermissions(): void {
+    const allowed = (permission: string, source: string | undefined): boolean =>
+      permission === 'clipboard-sanitized-write' && this.isAllowedRendererUrl(source || '');
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+      callback(allowed(permission, details.requestingUrl));
+    });
+    session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
+      return allowed(permission, requestingOrigin);
+    });
+  }
+
   /** Deny window.open and block navigations outside the allowed origins. */
-  guardRendererNavigation(contents: WebContents): void;
-}
+  guardRendererNavigation(contents: WebContents): void {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (event, url) => {
+      if (!this.isAllowedRendererUrl(url)) event.preventDefault();
+    });
+  }
 
-export function createRendererSecurity(rawDevServerUrl: string | undefined): RendererSecurity {
-  const devServerUrl = resolveDevServerUrl(rawDevServerUrl);
-  const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
-
-  const isAllowedRendererUrl = (url: string): boolean => {
+  /** Only bundled app:// assets and, in development, the dev server may load. */
+  private isAllowedRendererUrl(url: string): boolean {
     try {
       const target = new URL(url);
       if (target.protocol === 'app:') return target.host === 'bundle';
-      return devServerOrigin !== null && target.origin === devServerOrigin;
+      return this.devServerOrigin !== null && target.origin === this.devServerOrigin;
     } catch {
       return false;
     }
-  };
-
-  return {
-    devServerUrl,
-    policy: rendererCsp("'self'"),
-    /**
-     * Only the sanitized clipboard write behind the copy buttons is granted,
-     * and only to the bundled app (or the dev server while developing), so a
-     * page that navigated elsewhere cannot reach the camera, microphone,
-     * screen, notification, or geolocation APIs.
-     */
-    configureSessionPermissions(): void {
-      const allowed = (permission: string, source: string | undefined): boolean =>
-        permission === 'clipboard-sanitized-write' && isAllowedRendererUrl(source || '');
-      session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
-        callback(allowed(permission, details.requestingUrl));
-      });
-      session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
-        return allowed(permission, requestingOrigin);
-      });
-    },
-    guardRendererNavigation(contents: WebContents): void {
-      contents.setWindowOpenHandler(({ url }) => {
-        if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
-        return { action: 'deny' };
-      });
-      contents.on('will-navigate', (event, url) => {
-        if (!isAllowedRendererUrl(url)) event.preventDefault();
-      });
-    }
-  };
+  }
 }

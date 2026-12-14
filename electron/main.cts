@@ -8,7 +8,7 @@ import { ConfigStore, isLanguageMode, isThemeMode, normalizeCustomPrompts, norma
 import * as git from './lib/git.cjs';
 import { PreviewService } from './lib/preview.cjs';
 import { PiService } from './lib/pi.cjs';
-import { createRendererSecurity } from './lib/security.cjs';
+import { RendererSecurity } from './lib/security.cjs';
 import type {
   AppSettings,
   AutoFetchInterval,
@@ -63,7 +63,7 @@ if (process.env.GITGLANCE_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.GITGLANCE_USER_DATA));
 }
 
-const security = createRendererSecurity(process.env.VITE_DEV_SERVER_URL);
+const security = new RendererSecurity(process.env.VITE_DEV_SERVER_URL);
 const devServerUrl = security.devServerUrl;
 const isDev = !!devServerUrl;
 const distDir = path.join(__dirname, '..', 'dist');

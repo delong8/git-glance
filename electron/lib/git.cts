@@ -215,9 +215,14 @@ export async function normalizeRepo(inputPath: string): Promise<string> {
 
 export function validateRelativePath(repoPath: string, relativePath: string): string {
   if (!relativePath || typeof relativePath !== 'string') throw new Error('Missing file path');
-  const absolute = path.resolve(repoPath, relativePath);
   const root = path.resolve(repoPath);
-  if (absolute !== root && !absolute.startsWith(root + path.sep)) {
+  const absolute = path.resolve(root, relativePath);
+  if (absolute === root) {
+    // The repository root is never a file: destructive callers such as
+    // discardFiles would otherwise be able to delete the whole working tree.
+    throw new Error('The repository root cannot be used as a file path');
+  }
+  if (!absolute.startsWith(root + path.sep)) {
     throw new Error('File path is outside the repository');
   }
   return absolute;
@@ -2169,11 +2174,16 @@ export async function getFileHistory(
  */
 export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]): Promise<void> {
   if (!Array.isArray(targets) || !targets.length) return;
+  const root = path.resolve(repoPath);
   const seen = new Set<string>();
   const paths: string[] = [];
   for (const target of targets) {
     const primary = String(target?.path || '');
     if (!primary) continue;
+    // Defense in depth: a discard must never resolve to the repository root.
+    if (path.resolve(root, primary) === root) {
+      throw new Error('The repository root cannot be discarded');
+    }
     validateRelativePath(repoPath, primary);
     const previous = typeof target?.origPath === 'string' && target.origPath !== primary ? target.origPath : null;
     if (previous) validateRelativePath(repoPath, previous);
@@ -2194,8 +2204,13 @@ export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]
       if (restored.failed) throw new Error(cleanError(restored, `Could not discard ${filePath}`));
       continue;
     }
-    await runGit(repoPath, ['rm', '--cached', '--ignore-unmatch', '--', filePath], { allowFailure: true });
-    await fs.rm(path.join(repoPath, filePath), { recursive: true, force: true });
+    // Untracked and newly added paths are unstaged, then removed with
+    // `git clean`: it stays scoped to the repository, removes nested
+    // repositories like the old recursive delete (-ff), and leaves ignored
+    // files (dependencies, build output) alone because -x is not passed.
+    await runGit(repoPath, ['rm', '--cached', '-r', '--ignore-unmatch', '--', filePath], { allowFailure: true });
+    const cleaned = await runGit(repoPath, ['clean', '-ff', '-d', '--', filePath], { allowFailure: true });
+    if (cleaned.failed) throw new Error(cleanError(cleaned, `Could not discard ${filePath}`));
   }
 }
 

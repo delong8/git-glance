@@ -2227,9 +2227,15 @@ export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]
     // `git clean`: it stays scoped to the repository, removes nested
     // repositories like the old recursive delete (-ff), and leaves ignored
     // files (dependencies, build output) alone because -x is not passed.
+    const absolute = validateRelativePath(repoPath, filePath);
     await runGit(repoPath, ['rm', '--cached', '-r', '--ignore-unmatch', '--', filePath], { allowFailure: true });
     const cleaned = await runGit(repoPath, ['clean', '-ff', '-d', '--', filePath], { allowFailure: true });
     if (cleaned.failed) throw new Error(cleanError(cleaned, `Could not discard ${filePath}`));
+    // `git clean` skips paths matching .gitignore, but a newly added file that
+    // was staged while already ignored survives it and would vanish from the
+    // changed tree while staying on disk. Remove the exact path the user
+    // confirmed; untargeted ignored files are still left alone.
+    await fs.rm(absolute, { recursive: true, force: true });
   }
 }
 

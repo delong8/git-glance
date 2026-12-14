@@ -578,8 +578,13 @@ export async function resetToCommit(repoPath: string, commitSha: string, mode: R
   return `${result.stdout || ''}${result.stderr || ''}`.trim();
 }
 
+/**
+ * POSIX single-quote escaping. Git runs `GIT_SEQUENCE_EDITOR` through `sh -c`,
+ * so double quotes would still expand `$`, backticks and backslashes in the
+ * executable or temp paths; single quotes keep every byte literal.
+ */
 function shellQuote(value: string): string {
-  return `"${value.replace(/"/g, '\\"')}"`;
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 /** Squash a commit into its parent with an interactive rebase driven by a temp editor. */

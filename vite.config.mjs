@@ -1,24 +1,12 @@
 import { defineConfig } from 'vite';
+import { rendererCsp } from './electron/shared/csp';
 
 /**
- * Development CSP: the production policy sent by the `app://` handler in
- * electron/main.cts, plus Vite's HMR WebSocket origin. The renderer only
- * reaches the main process over IPC, so no other connect-src host is needed.
+ * Development CSP: the production policy from electron/shared/csp.ts, plus
+ * Vite's HMR WebSocket origin. The renderer only reaches the main process over
+ * IPC, so no other connect-src host is needed.
  */
-const DEV_CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self' ws://127.0.0.1:5173",
-  "worker-src 'self' blob:",
-  "frame-src 'none'",
-  "frame-ancestors 'none'",
-  "form-action 'none'",
-  "object-src 'none'",
-  "base-uri 'self'"
-].join('; ');
+const DEV_CONTENT_SECURITY_POLICY = rendererCsp("'self' ws://127.0.0.1:5173");
 
 export default defineConfig({
   base: './',

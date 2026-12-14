@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
 import type { IpcMainInvokeEvent, MenuItemConstructorOptions } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs/promises';
@@ -147,6 +147,23 @@ function isAllowedRendererUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Deny every renderer permission by default. Only the sanitized clipboard write
+ * behind the copy buttons is granted, and only to the bundled app (or the dev
+ * server while developing), so a page that somehow navigated elsewhere cannot
+ * reach the camera, microphone, screen, notification, or geolocation APIs.
+ */
+function configureSessionPermissions(): void {
+  const allowed = (permission: string, source: string | undefined): boolean =>
+    permission === 'clipboard-sanitized-write' && isAllowedRendererUrl(source || '');
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(allowed(permission, details.requestingUrl));
+  });
+  session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
+    return allowed(permission, requestingOrigin);
+  });
 }
 
 function windowBackground(theme: ThemeMode): string {
@@ -1046,6 +1063,7 @@ if (!gotLock) {
     registerIpc();
     createApplicationMenu();
     await addReposFromArgs();
+    configureSessionPermissions();
     createWindow();
 
     app.on('activate', () => {

@@ -6242,7 +6242,9 @@ function moveChatColumnResize(event: PointerEvent): void {
   event.preventDefault();
   const delta = event.clientX - chatColumnDrag.startX;
   if (chatColumnDrag.edge === 'history') state.chatHistoryWidth = chatColumnDrag.startWidth + delta;
-  else state.chatPreviewWidth = chatColumnDrag.startWidth + delta;
+  // The preview divider sits on the left edge of the preview column, so moving
+  // it right (positive delta) has to shrink the preview, not grow it.
+  else state.chatPreviewWidth = chatColumnDrag.startWidth - delta;
   applyChatColumnWidths();
 }
 

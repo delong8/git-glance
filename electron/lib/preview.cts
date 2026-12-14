@@ -171,7 +171,6 @@ interface SpawnCollectOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeout?: number;
-  maxOutputBytes?: number;
 }
 
 /**
@@ -189,7 +188,7 @@ function spawnCollect(command: string, args: string[], options: SpawnCollectOpti
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     });
-    const limit = options.maxOutputBytes ?? MAX_SPAWN_OUTPUT_BYTES;
+    const limit = MAX_SPAWN_OUTPUT_BYTES;
     const chunks: { stdout: Buffer[]; stderr: Buffer[] } = { stdout: [], stderr: [] };
     let buffered = 0;
     let overflowed = false;

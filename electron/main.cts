@@ -62,7 +62,33 @@ if (process.env.GITGLANCE_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.GITGLANCE_USER_DATA));
 }
 
-const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+/**
+ * Resolve the development renderer URL. Loading a dev-server page hands the
+ * renderer's full preload API to whatever HTML that server returns, so the
+ * variable is only honored by an unpackaged build and only for http(s).
+ */
+function resolveDevServerUrl(value: string | undefined): string | null {
+  if (!value || app.isPackaged) {
+    if (value && app.isPackaged) {
+      console.warn('GitGlance: ignoring VITE_DEV_SERVER_URL in a packaged build.');
+    }
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      console.warn('GitGlance: ignoring VITE_DEV_SERVER_URL with an unsupported protocol.');
+      return null;
+    }
+    return url.href;
+  } catch {
+    console.warn('GitGlance: ignoring malformed VITE_DEV_SERVER_URL.');
+    return null;
+  }
+}
+
+const devServerUrl = resolveDevServerUrl(process.env.VITE_DEV_SERVER_URL);
+const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
 const isDev = !!devServerUrl;
 const distDir = path.join(__dirname, '..', 'dist');
 const MIME_TYPES: Record<string, string> = {
@@ -110,6 +136,17 @@ const PULL_STRATEGIES: readonly PullStrategy[] = ['merge', 'rebase', 'ff-only'];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Only bundled app:// assets and, in development, the dev server may load. */
+function isAllowedRendererUrl(url: string): boolean {
+  try {
+    const target = new URL(url);
+    if (target.protocol === 'app:') return target.host === 'bundle';
+    return devServerOrigin !== null && target.origin === devServerOrigin;
+  } catch {
+    return false;
+  }
 }
 
 function windowBackground(theme: ThemeMode): string {
@@ -843,8 +880,7 @@ function createWindow(): void {
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, url) => {
-    const allowed = devServerUrl ? url.startsWith(devServerUrl) : url.startsWith('app://bundle/');
-    if (!allowed) event.preventDefault();
+    if (!isAllowedRendererUrl(url)) event.preventDefault();
   });
   window.webContents.on('did-finish-load', () => {
     if (window.isDestroyed()) return;

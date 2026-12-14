@@ -2221,18 +2221,14 @@ export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]
       continue;
     }
     // Untracked and newly added paths are unstaged, then removed with
-    // `git clean`: it stays scoped to the repository, removes nested
-    // repositories like the old recursive delete (-ff), and leaves ignored
-    // files (dependencies, build output) alone because -x is not passed.
-    const absolute = validateRelativePath(repoPath, filePath);
+    // `git clean`. It stays scoped to the repository, removes nested
+    // repositories (-ff), and never touches `.git`. `-x` also removes the
+    // confirmed path when it matches .gitignore: a file staged while ignored
+    // is still a newly added file the user discarded, and without -x it would
+    // vanish from the changed tree while staying on disk.
     await runGit(repoPath, ['rm', '--cached', '-r', '--ignore-unmatch', '--', filePath], { allowFailure: true });
-    const cleaned = await runGit(repoPath, ['clean', '-ff', '-d', '--', filePath], { allowFailure: true });
+    const cleaned = await runGit(repoPath, ['clean', '-x', '-ff', '-d', '--', filePath], { allowFailure: true });
     if (cleaned.failed) throw new Error(cleanError(cleaned, `Could not discard ${filePath}`));
-    // `git clean` skips paths matching .gitignore, but a newly added file that
-    // was staged while already ignored survives it and would vanish from the
-    // changed tree while staying on disk. Remove the exact path the user
-    // confirmed; untargeted ignored files are still left alone.
-    await fs.rm(absolute, { recursive: true, force: true });
   }
 }
 

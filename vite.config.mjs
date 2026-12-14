@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { rendererCsp } from './electron/shared/csp';
+import { rendererCsp } from './electron/shared/csp.ts';
 
 /**
  * Development CSP: the production policy from electron/shared/csp.ts, plus

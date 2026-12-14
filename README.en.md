@@ -270,11 +270,13 @@ electron/
   shared/
     models.ts         Git, preview, Pi, settings, and IPC payload types
     ipc.ts            Typed preload API surface and response envelopes
+    csp.ts            Renderer CSP directives shared with the dev server
   lib/
     git.cts           Git CLI: status, tree, history, diffs, stage/commit, sync, global config
     preview.cts       Text/image/PDF/Office previews, encoding detection, LibreOffice cache
     pi.cts            Pi RPC subprocess, app-managed LLM provider config, streaming, abort/reset
     config.cts        Persistent repo list and app preferences
+    security.cts      Renderer CSP, dev-server URL, permission and navigation policy
 src/
   main.ts             Renderer state, tabs, tree, history, chat, settings, preview detail
   i18n.ts             English/Simplified Chinese interface dictionary and DOM translator

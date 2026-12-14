@@ -263,11 +263,13 @@ electron/
   shared/
     models.ts         Git、预览、Pi、设置与 IPC 载荷类型
     ipc.ts            带类型的预加载 API 接口与响应封装
+    csp.ts            与开发服务器共享的渲染进程 CSP 指令
   lib/
     git.cts           Git CLI：状态、文件树、历史、差异、暂存/提交、同步、全局配置
     preview.cts       文本/图片/PDF/Office 预览、编码检测、LibreOffice 缓存
     pi.cts            Pi RPC 子进程、应用托管的 LLM 提供商配置、流式输出、中止/重置
     config.cts        持久化的仓库列表与应用偏好
+    security.cts      渲染进程 CSP、开发服务器 URL、权限与导航策略
 src/
   main.ts             渲染进程状态、标签页、文件树、历史、对话、设置、预览详情
   i18n.ts             英文/简体中文界面对照表与 DOM 翻译器

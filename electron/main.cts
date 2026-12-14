@@ -91,6 +91,29 @@ const devServerUrl = resolveDevServerUrl(process.env.VITE_DEV_SERVER_URL);
 const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
 const isDev = !!devServerUrl;
 const distDir = path.join(__dirname, '..', 'dist');
+
+/**
+ * Renderer Content Security Policy. `frame-ancestors` is ignored in a meta
+ * tag, so the policy rides on the `app://` response headers; the dev server
+ * sends the same policy with its HMR WebSocket origin added (vite.config.mjs).
+ * `connect-src` stays on 'self': the renderer talks to the main process over
+ * IPC, so an injected script gets no outbound WebSocket channel.
+ */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "base-uri 'self'"
+].join('; ');
+
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -226,7 +249,8 @@ function registerAppProtocol(): void {
         status: 200,
         headers: {
           'content-type': mime,
-          'cache-control': 'no-cache'
+          'cache-control': 'no-cache',
+          'content-security-policy': CONTENT_SECURITY_POLICY
         }
       });
     } catch {

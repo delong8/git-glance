@@ -2193,16 +2193,13 @@ export async function getFileHistory(
  */
 export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]): Promise<void> {
   if (!Array.isArray(targets) || !targets.length) return;
-  const root = path.resolve(repoPath);
   const seen = new Set<string>();
   const paths: string[] = [];
   for (const target of targets) {
     const primary = String(target?.path || '');
     if (!primary) continue;
-    // Defense in depth: a discard must never resolve to the repository root.
-    if (path.resolve(root, primary) === root) {
-      throw new Error('The repository root cannot be discarded');
-    }
+    // validateRelativePath also refuses the repository itself, so a discard
+    // can never resolve to the root and delete the whole working tree.
     validateRelativePath(repoPath, primary);
     const previous = typeof target?.origPath === 'string' && target.origPath !== primary ? target.origPath : null;
     if (previous) validateRelativePath(repoPath, previous);

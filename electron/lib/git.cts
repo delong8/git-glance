@@ -413,6 +413,15 @@ export async function checkoutBranch(repoPath: string, branchName: string): Prom
   };
 }
 
+/**
+ * Refuse a ref name that Git would parse as an option. `check-ref-format`
+ * already rejects leading dashes on current Git, but tag names are validated as
+ * `refs/tags/<name>` and older Git accepts those, so reject them up front.
+ */
+function assertNotOptionLike(name: string, kind: 'branch' | 'tag'): void {
+  if (name.startsWith('-')) throw new Error(`Invalid ${kind} name: ${name}`);
+}
+
 /** Create a local branch at `startPoint` and check it out. */
 export async function createBranch(
   repoPath: string,
@@ -421,6 +430,7 @@ export async function createBranch(
 ): Promise<GitCheckoutResult> {
   const name = branchName.trim();
   if (!name) throw new Error('Enter a branch name');
+  assertNotOptionLike(name, 'branch');
   const check = await runGit(repoPath, ['check-ref-format', '--branch', name], { allowFailure: true });
   if (check.failed) throw new Error(`Invalid branch name: ${name}`);
 
@@ -469,6 +479,7 @@ async function commitParents(repoPath: string, sha: string): Promise<string[]> {
 export async function createBranchAt(repoPath: string, branchName: string, commitSha: string): Promise<string> {
   const name = branchName.trim();
   if (!name) throw new Error('Enter a branch name');
+  assertNotOptionLike(name, 'branch');
   const check = await runGit(repoPath, ['check-ref-format', '--branch', name], { allowFailure: true });
   if (check.failed) throw new Error(`Invalid branch name: ${name}`);
   const sha = await resolveCommit(repoPath, commitSha);
@@ -476,7 +487,7 @@ export async function createBranchAt(repoPath: string, branchName: string, commi
   if (branches.some((entry) => !entry.remote && entry.name === name)) {
     throw new Error(`A local branch named ${name} already exists`);
   }
-  await runGit(repoPath, ['branch', name, sha], { timeout: 60_000 });
+  await runGit(repoPath, ['branch', '--', name, sha], { timeout: 60_000 });
   return name;
 }
 
@@ -484,12 +495,13 @@ export async function createBranchAt(repoPath: string, branchName: string, commi
 export async function createTagAt(repoPath: string, tagName: string, commitSha: string): Promise<string> {
   const name = tagName.trim();
   if (!name) throw new Error('Enter a tag name');
+  assertNotOptionLike(name, 'tag');
   const check = await runGit(repoPath, ['check-ref-format', `refs/tags/${name}`], { allowFailure: true });
   if (check.failed) throw new Error(`Invalid tag name: ${name}`);
   const sha = await resolveCommit(repoPath, commitSha);
   const existing = await runGit(repoPath, ['show-ref', '--verify', '--quiet', `refs/tags/${name}`], { allowFailure: true });
   if (!existing.failed) throw new Error(`A tag named ${name} already exists`);
-  await runGit(repoPath, ['tag', name, sha], { timeout: 60_000 });
+  await runGit(repoPath, ['tag', '--', name, sha], { timeout: 60_000 });
   return name;
 }
 
@@ -748,6 +760,7 @@ async function assertConfiguredRemote(repoPath: string, remoteName: string): Pro
 }
 
 async function assertLocalTag(repoPath: string, tagName: string): Promise<void> {
+  assertNotOptionLike(tagName, 'tag');
   const exists = await runGit(repoPath, ['show-ref', '--verify', '--quiet', `refs/tags/${tagName}`], { allowFailure: true });
   if (exists.failed) throw new Error(`Unknown tag: ${tagName}`);
 }
@@ -773,6 +786,7 @@ export async function pushTag(repoPath: string, tagName: string, remoteName: str
 async function assertLocalBranch(repoPath: string, branchName: string): Promise<string> {
   const name = branchName.trim();
   if (!name) throw new Error('Missing branch name');
+  assertNotOptionLike(name, 'branch');
   const valid = await runGit(repoPath, ['check-ref-format', '--branch', name], { allowFailure: true });
   if (valid.failed) throw new Error(`Invalid branch name: ${name}`);
   const exists = await runGit(repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`], { allowFailure: true });
@@ -826,7 +840,7 @@ export async function removeBranch(repoPath: string, branchName: string): Promis
   const branch = branches.find((entry) => !entry.remote && entry.name === name);
   if (!branch) throw new Error(`Unknown branch: ${name}`);
   if (branch.current) throw new Error('Cannot remove the checked-out branch');
-  const result = await runGit(repoPath, ['branch', '-D', name], { timeout: 60_000 });
+  const result = await runGit(repoPath, ['branch', '-D', '--', name], { timeout: 60_000 });
   return `${result.stdout || ''}${result.stderr || ''}`.trim();
 }
 
@@ -852,7 +866,7 @@ export async function removeTag(repoPath: string, tagName: string, remoteNames: 
       ? { remote, ok: false, error: output || 'Git push failed' }
       : { remote, ok: true });
   }
-  await runGit(repoPath, ['tag', '-d', name], { timeout: 60_000 });
+  await runGit(repoPath, ['tag', '-d', '--', name], { timeout: 60_000 });
   return { remotes: outcomes };
 }
 

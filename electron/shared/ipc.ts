@@ -89,6 +89,7 @@ export interface GitGlanceApi {
   getSnapshot: (repoPath: string) => Promise<RepoSnapshot>;
   getHistoryPage: (repoPath: string, skip: number) => Promise<GitCommit[]>;
   getWorktrees: (repoPath: string) => Promise<GitWorktree[]>;
+  removeWorktree: (repoPath: string, worktreePath: string) => Promise<true>;
   openWorktree: (repoPath: string, worktreePath: string) => Promise<OpenWorktreeResult>;
   revealWorktree: (repoPath: string, worktreePath: string) => Promise<true>;
   getRemotes: (repoPath: string) => Promise<GitRemoteInfo[]>;

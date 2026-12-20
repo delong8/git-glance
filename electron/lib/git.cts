@@ -1774,6 +1774,21 @@ export async function getWorktrees(inputPath: string): Promise<GitWorktree[]> {
   })));
 }
 
+export async function removeWorktree(inputPath: string, worktreePath: string): Promise<true> {
+  const root = await normalizeRepo(inputPath);
+  const target = worktreePath.trim();
+  if (!target) throw new Error('Missing worktree path');
+  const worktrees = await getWorktrees(root);
+  const worktree = worktrees.find((entry) => entry.path === target);
+  if (!worktree) throw new Error('That worktree no longer exists');
+  if (worktree.isMain) throw new Error('Cannot remove the main worktree');
+  if (worktree.isCurrent) throw new Error('Cannot remove the current worktree');
+  const main = worktrees.find((entry) => entry.isMain);
+  if (!main) throw new Error('The main worktree could not be found');
+  await runGit(main.path, ['worktree', 'remove', '--force', '--', target], { timeout: 120_000 });
+  return true;
+}
+
 export async function getRepoSummary(inputPath: string): Promise<RepoSummary> {
   const root = await normalizeRepo(inputPath);
   const [branchInfo, files] = await Promise.all([getBranchInfo(root), getStatusFiles(root)]);

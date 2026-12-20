@@ -1823,6 +1823,9 @@ function worktreeRowHTML(worktree: GitWorktree): string {
     ? `<span class="wt-branch" title="${esc(worktree.branch)}">${icon('branch')}${esc(worktree.branch)}</span>`
     : `<span class="wt-branch is-detached" title="Detached HEAD">${icon('git-commit')}detached</span>`;
   const shortHead = worktree.head ? worktree.head.slice(0, 7) : '—';
+  const removeAction = !worktree.isMain
+    ? '<button class="wt-action wt-remove" data-worktree-remove="' + esc(worktree.path) + '" title="Remove worktree" aria-label="Remove worktree"' + (worktree.isCurrent ? ' disabled' : '') + '>' + icon('trash') + '</button>'
+    : '';
   return `<div class="worktree-row${worktree.isCurrent ? ' is-current' : ''}${worktree.prunable ? ' is-prunable' : ''}">
     <span class="wt-mark">${icon(worktree.isMain ? 'folder' : 'branch')}</span>
     <div class="wt-main">
@@ -1837,6 +1840,7 @@ function worktreeRowHTML(worktree: GitWorktree): string {
       <button class="wt-action" data-worktree-open="${esc(worktree.path)}" title="${worktree.isCurrent ? 'Already open' : 'Open in GitGlance'}" aria-label="Open in GitGlance"${worktree.isCurrent || worktree.prunable || worktree.bare ? ' disabled' : ''}>${icon('chevron-right')}</button>
       <button class="wt-action" data-worktree-reveal="${esc(worktree.path)}" title="Reveal in Finder" aria-label="Reveal in Finder">${icon('folder')}</button>
       <button class="wt-action" data-worktree-copy="${esc(worktree.path)}" title="Copy worktree path" aria-label="Copy worktree path">${icon('copy')}</button>
+      ${removeAction}
     </div>
   </div>`;
 }
@@ -1928,6 +1932,23 @@ async function openWorktreePath(worktreePath: string): Promise<void> {
 function revealWorktreePath(worktreePath: string): void {
   if (!state.repo || !worktreePath) return;
   void api.revealWorktree(state.repo.path, worktreePath).catch((error: unknown) => toast(errorText(error), 'warn'));
+}
+
+function removeWorktreeFromRow(worktreePath: string): void {
+  if (!state.repo || !worktreePath) return;
+  const worktree = state.worktrees.find((entry) => entry.path === worktreePath);
+  if (!worktree || worktree.isMain || worktree.isCurrent) return;
+  const message = isChinese()
+    ? `删除工作树“${worktree.name}”？工作树中的未提交更改将会丢失。`
+    : `Remove worktree “${worktree.name}”? Any uncommitted changes in it will be lost.`;
+  if (!window.confirm(message)) return;
+  const repoPath = state.repo.path;
+  void api.removeWorktree(repoPath, worktreePath)
+    .then(() => {
+      toast(`Removed ${worktree.name}`, 'success');
+      return loadWorktrees(repoPath, { silent: true });
+    })
+    .catch((error: unknown) => toast(errorText(error), 'warn'));
 }
 
 /* ============================================================
@@ -7410,6 +7431,12 @@ function bindStaticEvents(): void {
     if (copy) {
       event.preventDefault();
       copyText(copy.dataset.worktreeCopy || '', 'Worktree path copied to clipboard');
+      return;
+    }
+    const remove = target?.closest<HTMLElement>('[data-worktree-remove]');
+    if (remove && !remove.hasAttribute('disabled')) {
+      event.preventDefault();
+      removeWorktreeFromRow(remove.dataset.worktreeRemove || '');
       return;
     }
     const hash = target?.closest<HTMLElement>('[data-copy-sha]');

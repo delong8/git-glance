@@ -252,9 +252,9 @@ Each row has three actions:
 | **Open** | Adds the linked worktree to the sidebar and switches GitGlance to it. Disabled for the current, prunable, and bare worktrees. |
 | **Reveal** | Shows the worktree folder in Finder. |
 | **Copy** | Copies the worktree path to the clipboard. |
+| **Remove** | Force-removes a linked worktree after confirmation, including its uncommitted changes. |
 
 Creating, moving, locking, and pruning worktrees remain terminal operations.
-GitGlance only lists and opens existing worktrees.
 
 ## Remotes
 

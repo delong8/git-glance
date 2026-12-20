@@ -66,6 +66,7 @@ const api: GitGlanceApi = {
   getSnapshot: (repoPath) => call<RepoSnapshot>('repo:snapshot', repoPath),
   getHistoryPage: (repoPath, skip) => call<GitCommit[]>('repo:history', repoPath, skip),
   getWorktrees: (repoPath) => call<GitWorktree[]>('repo:worktrees', repoPath),
+  removeWorktree: (repoPath, worktreePath) => call<true>('worktree:remove', repoPath, worktreePath),
   openWorktree: (repoPath, worktreePath) => call<OpenWorktreeResult>('worktree:open', repoPath, worktreePath),
   revealWorktree: (repoPath, worktreePath) => call<true>('worktree:reveal', repoPath, worktreePath),
   getRemotes: (repoPath) => call<GitRemoteInfo[]>('repo:remotes', repoPath),

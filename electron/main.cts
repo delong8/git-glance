@@ -420,6 +420,11 @@ function registerIpc(): void {
     return git.getWorktrees(known);
   }));
 
+  ipcMain.handle('worktree:remove', wrapHandler(async (repoPath: unknown, worktreePath: unknown): Promise<true> => {
+    const known = assertKnownRepo(repoPath);
+    return git.removeWorktree(known, String(worktreePath || ''));
+  }));
+
   ipcMain.handle('worktree:open', wrapHandler(async (repoPath: unknown, worktreePath: unknown): Promise<OpenWorktreeResult> => {
     const known = assertKnownRepo(repoPath);
     const target = String(worktreePath || '');

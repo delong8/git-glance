@@ -78,6 +78,7 @@ const api: GitGlanceApi = {
   createBranchAt: (repoPath, branchName, commitSha) => call<string>('git:create-branch-at', repoPath, branchName, commitSha),
   pushBranch: (repoPath, branchName, remoteNames) => call<GitBranchPushResult>('git:push-branch', repoPath, branchName, remoteNames),
   removeBranch: (repoPath, branchName) => call<string>('git:remove-branch', repoPath, branchName),
+  mergeBranch: (repoPath, branchName) => call<GitMergeResult>('git:merge-branch', repoPath, branchName),
   createTagAt: (repoPath, tagName, commitSha) => call<string>('git:create-tag-at', repoPath, tagName, commitSha),
   cherryPickCommit: (repoPath, commitSha) => call<string>('git:cherry-pick', repoPath, commitSha),
   revertCommit: (repoPath, commitSha) => call<string>('git:revert-commit', repoPath, commitSha),

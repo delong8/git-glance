@@ -573,6 +573,26 @@ export async function mergeCommit(repoPath: string, commitSha: string): Promise<
   throw new Error(output || 'Git merge failed');
 }
 
+/** Merge a selected branch into the currently checked-out branch. */
+export async function mergeBranch(repoPath: string, branchName: string): Promise<GitMergeResult> {
+  const name = branchName.trim();
+  if (!name || name.startsWith('-')) throw new Error('Invalid branch name');
+  const branches = await getBranches(repoPath);
+  const branch = branches.find((entry) => entry.name === name);
+  if (!branch) throw new Error(`Unknown branch: ${name}`);
+  if (branch.current) throw new Error('Cannot merge the current branch into itself');
+  const current = branches.find((entry) => entry.current && !entry.remote);
+  if (!current) throw new Error('Cannot merge into a detached HEAD');
+  const result = await runGit(repoPath, ['merge', '--no-edit', '--', name], {
+    timeout: 180_000,
+    allowFailure: true
+  });
+  const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
+  if (!result.failed) return { merged: true, conflicts: [], output };
+  if (await mergeHead(repoPath)) return { merged: false, conflicts: await unmergedPaths(repoPath), output };
+  throw new Error(output || 'Git merge failed');
+}
+
 export async function abortMerge(repoPath: string): Promise<string> {
   if (!(await mergeHead(repoPath))) throw new Error('No merge is in progress');
   const result = await runGit(repoPath, ['merge', '--abort'], { timeout: 60_000, allowFailure: true });

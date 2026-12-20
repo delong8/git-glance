@@ -117,7 +117,7 @@ export interface AppState {
   branchesError: string | null;
   branchesQuery: string;
   switchingBranch: string | null;
-  branchAction: { kind: 'push' | 'remove'; branchName: string } | null;
+  branchAction: { kind: 'push' | 'remove' | 'merge'; branchName: string } | null;
   tags: GitTagInfo[];
   tagsLoading: boolean;
   tagsError: string | null;

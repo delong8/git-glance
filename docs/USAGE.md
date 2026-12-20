@@ -299,12 +299,13 @@ latest commit, then remote-tracking branches. The filter searches branch names,
 upstreams, authors, and commit subjects. The refresh button re-reads refs
 without reloading the repository.
 
-Each row has four actions:
+Each row has five actions (the current branch has no Merge action):
 
 | Action | Behavior |
 | --- | --- |
 | **Checkout** | Runs `git switch` for a local branch. For a remote-tracking branch, switches to the matching local branch or creates it with `--track`. Disabled for the current branch. |
 | **Push** | Pushes a local branch to its remote and creates it there under the same name when the remote branch does not exist yet; the first successful push also sets upstream tracking when the branch had none. With one remote the push runs immediately; with several, a dialog lists the remotes with all checked by default. Disabled for remote-tracking rows and when no remote is configured. |
+| **Merge** | Runs `git merge --no-edit` to merge the selected branch into the current branch. Disabled for the current branch. Conflicts remain in progress so they can be resolved and committed or aborted. |
 | **Remove** | Force-deletes a non-current local branch (`git branch -D`) after confirmation. Disabled for the current branch and for remote-tracking rows. |
 | **Copy** | Copies the branch name to the clipboard. |
 

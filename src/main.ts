@@ -2246,6 +2246,7 @@ function branchRowHTML(branch: GitBranchInfo): string {
   const busy = state.branchAction;
   const pushBusy = busy?.kind === 'push' && busy.branchName === branch.name;
   const removeBusy = busy?.kind === 'remove' && busy.branchName === branch.name;
+  const mergeBusy = busy?.kind === 'merge' && busy.branchName === branch.name;
   const remoteName = branch.remote ? branchRemoteName(branch.name) : null;
   const pushTitle = remotesError
     ? 'Remotes unavailable'
@@ -2264,6 +2265,7 @@ function branchRowHTML(branch: GitBranchInfo): string {
   const rowBusy = !!busy || !!state.busyAction || state.branchesLoading;
   const pushDisabled = branch.remote || !remotesReady || !hasRemote || rowBusy;
   const removeDisabled = branch.remote || branch.current || rowBusy;
+  const mergeDisabled = branch.current || rowBusy;
   return `<div class="branch-row${branch.current ? ' is-current' : ''}${branch.remote ? ' is-remote' : ''}">
     <span class="branch-mark">${icon(branch.current ? 'check' : branch.remote ? 'cloud' : 'branch')}</span>
     <div class="branch-main">
@@ -2283,6 +2285,7 @@ function branchRowHTML(branch: GitBranchInfo): string {
     </div>
     <button class="branch-head" data-copy-sha="${esc(branch.head)}" title="Copy commit SHA">${esc(shortHead)}</button>
     <div class="branch-actions">
+      ${branch.current ? '' : `<button class="branch-checkout branch-merge" data-branch-merge="${esc(branch.name)}" title="Merge into current branch"${mergeDisabled ? ' disabled' : ''}>${icon(mergeBusy ? 'refresh' : 'git-merge', mergeBusy ? 'spin' : '')}${mergeBusy ? 'Merging…' : 'Merge'}</button>`}
       <button class="branch-checkout" data-branch-checkout="${esc(branch.name)}" title="Checkout branch"${branch.current || state.busyAction || busy ? ' disabled' : ''}>${icon(switching ? 'refresh' : 'chevron-right', switching ? 'spin' : '')}${switching ? 'Checking out…' : 'Checkout'}</button>
       <button class="branch-checkout" data-branch-push="${esc(branch.name)}" title="${esc(pushTitle)}"${pushDisabled ? ' disabled' : ''}>${icon(pushBusy ? 'refresh' : 'upload', pushBusy ? 'spin' : '')}${pushBusy ? 'Pushing…' : 'Push'}</button>
       <button class="branch-checkout branch-remove" data-branch-remove="${esc(branch.name)}" title="${esc(removeTitle)}"${removeDisabled ? ' disabled' : ''}>${icon(removeBusy ? 'refresh' : 'trash', removeBusy ? 'spin' : '')}${removeBusy ? 'Removing…' : 'Remove'}</button>
@@ -2392,6 +2395,38 @@ async function checkoutBranchAction(branchName: string): Promise<boolean> {
     if (state.busyAction === 'checkout') state.busyAction = null;
     renderSummary();
     renderBranches();
+  }
+}
+
+async function mergeBranchFromRow(branchName: string): Promise<void> {
+  if (!state.repo || !branchName || state.branchAction || state.busyAction) return;
+  const branch = state.branches.find((entry) => entry.name === branchName);
+  if (!branch || branch.current) return;
+  const repoPath = state.repo.path;
+  const currentBranch = state.repo.branch;
+  state.branchAction = { kind: 'merge', branchName };
+  renderBranches();
+  try {
+    const result = await api.mergeBranch(repoPath, branchName);
+    if (state.repo?.path !== repoPath) return;
+    await refreshRepo({ silent: true });
+    await refreshSummaries();
+    if (state.repo?.path !== repoPath) return;
+    if (result.merged) {
+      toast(`Merged ${branchName} into ${currentBranch}`, 'success');
+    } else {
+      toast(result.conflicts.length
+        ? `Merge conflicts in ${plural(result.conflicts.length, 'file')} — resolve them and commit, or abort`
+        : 'Merge stopped — resolve and commit, or abort', 'warn');
+    }
+  } catch (error) {
+    toast(errorText(error), 'warn');
+  } finally {
+    if (state.repo?.path === repoPath) {
+      state.branchAction = null;
+      renderSummary();
+      renderBranches();
+    }
   }
 }
 
@@ -7474,6 +7509,12 @@ function bindStaticEvents(): void {
     if (checkout) {
       event.preventDefault();
       void checkoutBranchAction(checkout.dataset.branchCheckout || '');
+      return;
+    }
+    const merge = target?.closest<HTMLElement>('[data-branch-merge]');
+    if (merge) {
+      event.preventDefault();
+      void mergeBranchFromRow(merge.dataset.branchMerge || '');
       return;
     }
     const push = target?.closest<HTMLElement>('[data-branch-push]');

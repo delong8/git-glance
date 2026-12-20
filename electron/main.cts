@@ -492,6 +492,11 @@ function registerIpc(): void {
     return git.removeBranch(known, String(branchName || ''));
   }));
 
+  ipcMain.handle('git:merge-branch', wrapHandler(async (repoPath: unknown, branchName: unknown): Promise<GitMergeResult> => {
+    const known = assertKnownRepo(repoPath);
+    return git.mergeBranch(known, String(branchName || ''));
+  }));
+
   ipcMain.handle('git:create-tag-at', wrapHandler(async (repoPath: unknown, tagName: unknown, commitSha: unknown): Promise<string> => {
     const known = assertKnownRepo(repoPath);
     return git.createTagAt(known, String(tagName || ''), String(commitSha || ''));

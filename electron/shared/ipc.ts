@@ -101,6 +101,7 @@ export interface GitGlanceApi {
   createBranchAt: (repoPath: string, branchName: string, commitSha: string) => Promise<string>;
   pushBranch: (repoPath: string, branchName: string, remoteNames: string[]) => Promise<GitBranchPushResult>;
   removeBranch: (repoPath: string, branchName: string) => Promise<string>;
+  mergeBranch: (repoPath: string, branchName: string) => Promise<GitMergeResult>;
   createTagAt: (repoPath: string, tagName: string, commitSha: string) => Promise<string>;
   cherryPickCommit: (repoPath: string, commitSha: string) => Promise<string>;
   revertCommit: (repoPath: string, commitSha: string) => Promise<string>;

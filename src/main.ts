@@ -5570,14 +5570,14 @@ function hideChatPreview(): void {
   renderChatSide();
 }
 
-function selectChatFile(filePath: string): void {
+function selectChatFile(filePath: string, mode: PaneMode = 'preview'): void {
   if (!state.repo) return;
   if (!state.repo.files.some((file) => file.path === filePath)) {
     toast('That file is no longer part of the working tree', 'info');
     return;
   }
   state.chatSelectedFile = filePath;
-  state.chatPaneMode = 'preview';
+  state.chatPaneMode = mode;
   state.chatPreviewOpen = true;
   for (const folder of ancestorsOf(filePath)) state.chatTreeCollapsed.delete(folder);
   renderChatSide();
@@ -5641,7 +5641,7 @@ function selectChatCommitFile(filePath: string): void {
   if (!state.chatCommitSha) return;
   if (!state.chatCommitFiles.some((file) => file.path === filePath)) return;
   state.chatCommitSelectedFile = filePath;
-  state.chatCommitPaneMode = 'preview';
+  state.chatCommitPaneMode = 'diff';
   state.chatPreviewOpen = true;
   for (const folder of ancestorsOf(filePath)) state.chatTreeCollapsed.delete(folder);
   renderChatSide();
@@ -7257,7 +7257,7 @@ function bindStaticEvents(): void {
     const row = eventTarget(event)?.closest<HTMLElement>('[data-chat-file]');
     if (!row) return;
     if (state.chatCommitSha) selectChatCommitFile(row.dataset.chatFile || '');
-    else selectChatFile(row.dataset.chatFile || '');
+    else selectChatFile(row.dataset.chatFile || '', 'diff');
   });
 
   $('#chatChanges')?.addEventListener('contextmenu', (event) => {

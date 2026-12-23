@@ -360,6 +360,8 @@ try {
     throw new Error('The clicked commit is not highlighted in the history column.');
   }
   await commitSideFiles.first().click();
+  await window.waitForSelector('#chatDetail .diff-body .diff-line.add', { timeout: 15_000 });
+  await window.locator('#chatDetail [data-pane-mode="preview"]').click();
   await window.waitForSelector('#chatDetail .text-code', { timeout: 15_000 });
   const commitPreviewText = await window.locator('#chatDetail .text-code').innerText();
   if (!commitPreviewText.includes('Committed for the chat commit preview.')) {
@@ -412,7 +414,7 @@ try {
     throw new Error('Clicking the working-tree node did not select it.');
   }
   await window.locator('#chatChanges [data-chat-file="README.md"]').click();
-  await window.waitForFunction(() => document.querySelector('#chatDetail .text-code')?.textContent?.includes('Uncommitted for the working tree.'), null, { timeout: 15_000 });
+  await window.waitForFunction(() => document.querySelector('#chatDetail .diff-body')?.textContent?.includes('Uncommitted for the working tree.'), null, { timeout: 15_000 });
 
   // Chat splitters: history | changed files | preview and changed files / AI chat.
   async function dragInApp(selector, dx, dy = 0) {

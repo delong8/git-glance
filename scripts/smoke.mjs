@@ -758,6 +758,11 @@ try {
   git(['tag', 'local-only-tag']);
   await window.locator('[data-action="refresh"]').click();
   await window.waitForFunction(() => {
+    const button = (action) => document.querySelector('#summaryRoot [data-action="' + action + '"]');
+    return button('branches')?.disabled === false &&
+      ['fetch', 'pull', 'push'].every((action) => button(action)?.disabled === true);
+  }, null, { timeout: 15_000 });
+  await window.waitForFunction(() => {
     const button = document.querySelector('[data-tag-push="local-only-tag"]');
     return button && button.disabled && button.title === 'No remotes configured';
   }, null, { timeout: 20_000 });
@@ -890,8 +895,17 @@ try {
     const button = document.querySelector('[data-action="stash"]');
     return button && !button.disabled;
   }, null, { timeout: 15_000 });
+  await window.waitForSelector('#projectList .project.is-active .proj-badge', { state: 'attached' });
   await stashButton.click();
   await window.waitForFunction(() => document.querySelector('#filesBadge')?.hidden === true, null, { timeout: 15_000 });
+  await fs.appendFile(path.join(repoDir, 'README.md'), '\nRefresh test.\n');
+  await window.locator('#summaryRoot [data-action="refresh"]').click();
+  await window.waitForSelector('#projectList .project.is-active .proj-badge', { state: 'attached' });
+  git(['restore', 'README.md']);
+  await window.locator('#summaryRoot [data-action="refresh"]').click();
+  await window.waitForFunction(() => document.querySelector('#projectList .project.is-active .proj-clean') &&
+    document.querySelector('#summaryRoot [data-action="branches"]')?.disabled === false &&
+    document.querySelector('#summaryRoot [data-action="stash"]')?.disabled === true, null, { timeout: 15_000 });
   if (await window.locator('#chatHistoryList [data-worktree-node]').count() !== 0) {
     throw new Error('The working-tree history node is still rendered while the repository is clean.');
   }

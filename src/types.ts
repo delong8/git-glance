@@ -180,6 +180,7 @@ export interface AppState {
   detail: Record<DetailScope, DetailState>;
   loadingRepo: boolean;
   loadToken: number;
+  refreshToken: number;
   loadSeq: number;
   busyAction: BusyAction | null;
   staging: boolean;

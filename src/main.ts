@@ -409,6 +409,7 @@ const state: AppState = {
   },
   loadingRepo: false,
   loadToken: 0,
+  refreshToken: 0,
   loadSeq: 0,
   busyAction: null,
   staging: false,
@@ -772,6 +773,8 @@ function mergeSummaryFromSnapshot(snapshot: RepoSnapshot): void {
   Object.assign(existing, {
     name: snapshot.name,
     branch: snapshot.branch,
+    detached: snapshot.detached,
+    files: snapshot.files,
     upstream: snapshot.upstream,
     ahead: snapshot.ahead,
     behind: snapshot.behind,
@@ -1169,7 +1172,7 @@ function renderProjectList() {
 
   list.innerHTML = repos.map((repo) => {
     const active = repo.path === (state.repo?.path || state.activeRepo);
-    const changes = repo.changedCount || repo.files?.length || 0;
+    const changes = repo.changedCount ?? repo.files?.length ?? 0;
     const ahead = repo.ahead || 0;
     const behind = repo.behind || 0;
     const [a, b] = gradientFor(repo.name);
@@ -6330,6 +6333,7 @@ function nudgeChatColumn(edge: 'history' | 'preview', delta: number): void {
    ============================================================ */
 async function refreshRepo({ silent = false, spinner = false }: { silent?: boolean; spinner?: boolean } = {}): Promise<void> {
   if (!state.repo || state.busyAction === 'refresh') return;
+  const token = ++state.refreshToken;
   const target = state.repo.path;
   if (spinner) {
     state.busyAction = 'refresh';
@@ -6337,7 +6341,7 @@ async function refreshRepo({ silent = false, spinner = false }: { silent?: boole
   }
   try {
     const snapshot = await api.getSnapshot(target);
-    if (state.activeRepo !== target || state.repo?.path !== target) return;
+    if (token !== state.refreshToken || state.activeRepo !== target || state.repo?.path !== target) return;
     const previousSelected = state.selectedFile;
     const previousChatSelected = state.chatSelectedFile;
     state.repo = prepareRepo(snapshot);

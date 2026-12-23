@@ -3727,6 +3727,21 @@ select.input option { background: var(--bg-option); color: var(--text); }
   gap: 1px;
 }
 .context-menu[hidden] { display: none; }
+.commit-push { position: relative; }
+.commit-push > button span { flex: 1; }
+.commit-push .context-menu {
+  display: none;
+  position: absolute;
+  top: -6px;
+  left: 100%;
+  width: 200px;
+  min-width: 0;
+  max-height: min(300px, calc(100vh - 16px));
+  overflow-y: auto;
+}
+.commit-push.opens-left .context-menu { left: auto; right: 100%; }
+.commit-push:is(:hover, :focus-within) > button:enabled + .context-menu { display: flex; }
+.commit-push .context-menu-item { flex-shrink: 0; }
 .context-menu-item {
   display: flex;
   align-items: center;

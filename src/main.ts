@@ -2465,13 +2465,13 @@ function pushBranchFromRow(branchName: string): void {
   openBranchRemoteDialog(branchName);
 }
 
-async function pushBranchToRemotes(branchName: string, remoteNames: string[]): Promise<void> {
+async function pushBranchToRemotes(branchName: string, remoteNames: string[], currentOnly = false): Promise<void> {
   const repoPath = state.repo?.path;
   if (!repoPath || !branchName || state.branchAction || !remoteNames.length) return;
   state.branchAction = { kind: 'push', branchName };
   renderBranches();
   try {
-    const result = await api.pushBranch(repoPath, branchName, remoteNames);
+    const result = await api.pushBranch(repoPath, branchName, remoteNames, currentOnly);
     if (state.repo?.path === repoPath) {
       await refreshRepo({ silent: true });
       await refreshSummaries();
@@ -2480,7 +2480,7 @@ async function pushBranchToRemotes(branchName: string, remoteNames: string[]): P
     const failed = result.remotes.filter((entry) => !entry.ok);
     const pushed = result.remotes.filter((entry) => entry.ok);
     const created = result.remotes
-      .filter((entry) => entry.ok && entry.created)
+      .filter((entry) => entry.ok && entry.created && !currentOnly)
       .map((entry) => `${entry.remote}/${branchName}`);
     if (failed.length) {
       const remoteList = pushed.map((entry) => entry.remote).join(', ');
@@ -4778,8 +4778,18 @@ function openCommitMenu(row: HTMLElement, x: number, y: number): void {
   row.classList.add('is-context-target');
   const menu = $('#commitMenu');
   if (!menu) return;
+  menu.dataset.repo = state.repo?.path || '';
+  const canPush = state.repo?.branch && !state.repo.detached && !state.branchAction
+    && !state.remotesLoading && !state.remotesError && state.remotes.length;
   const mergeDisabled = state.repo?.detached ? ' disabled title="Switch to a branch to merge"' : '';
   menu.innerHTML = `
+    <div class="commit-push">
+      <button class="context-menu-item" aria-haspopup="menu"${canPush ? '' : ' disabled'}>${icon('upload')}<span class="context-menu-label">Push to</span>›</button>
+      <div class="context-menu" role="menu">
+        ${state.remotes.map(({ name }) => `<button class="context-menu-item" data-commit-action="push" data-remote="${esc(name)}" title="${esc(name)}"><span class="context-menu-label" translate="no">${esc(name)}</span></button>`).join('')}
+      </div>
+    </div>
+    <div class="context-menu-sep"></div>
     <button class="context-menu-item" data-commit-action="new-branch">${icon('branch')}<span class="context-menu-label">New Branch</span></button>
     <button class="context-menu-item" data-commit-action="new-tag">${icon('tag')}<span class="context-menu-label">New Tag</span></button>
     <div class="context-menu-sep"></div>
@@ -4797,6 +4807,7 @@ function openCommitMenu(row: HTMLElement, x: number, y: number): void {
   const rect = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  menu.querySelector('.commit-push')?.classList.toggle('opens-left', menu.getBoundingClientRect().right + 208 > window.innerWidth);
 }
 
 function closeCommitMenu(): void {
@@ -6367,7 +6378,7 @@ async function refreshRepo({ silent = false, spinner = false }: { silent?: boole
   } catch (error) {
     if (!silent) toast(errorText(error), 'warn');
   } finally {
-    if (state.busyAction === 'refresh') {
+    if (spinner && token === state.refreshToken && state.busyAction === 'refresh') {
       state.busyAction = null;
       renderSummary();
     }
@@ -7337,7 +7348,9 @@ function bindStaticEvents(): void {
     const action = item.dataset.commitAction;
     closeCommitMenu();
     if (!commit) return;
-    if (action === 'copy-sha') {
+    if (action === 'push' && item.dataset.remote && $('#commitMenu')?.dataset.repo === state.repo?.path) {
+      void pushBranchToRemotes(commit.branch, [item.dataset.remote], true);
+    } else if (action === 'copy-sha') {
       copyText(commit.sha, `Copied ${commit.short} to clipboard`);
     } else if (action === 'new-branch' || action === 'new-tag' || action === 'reset') {
       openCommitActionModal(action === 'new-branch' ? 'branch' : action === 'new-tag' ? 'tag' : 'reset', commit);

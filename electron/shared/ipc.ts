@@ -99,7 +99,7 @@ export interface GitGlanceApi {
   checkoutBranch: (repoPath: string, branchName: string) => Promise<GitCheckoutResult>;
   createBranch: (repoPath: string, branchName: string, startPoint: string) => Promise<GitCheckoutResult>;
   createBranchAt: (repoPath: string, branchName: string, commitSha: string) => Promise<string>;
-  pushBranch: (repoPath: string, branchName: string, remoteNames: string[]) => Promise<GitBranchPushResult>;
+  pushBranch: (repoPath: string, branchName: string, remoteNames: string[], currentOnly?: boolean) => Promise<GitBranchPushResult>;
   removeBranch: (repoPath: string, branchName: string) => Promise<string>;
   mergeBranch: (repoPath: string, branchName: string) => Promise<GitMergeResult>;
   createTagAt: (repoPath: string, tagName: string, commitSha: string) => Promise<string>;

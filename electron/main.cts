@@ -481,10 +481,10 @@ function registerIpc(): void {
     return git.createBranchAt(known, String(branchName || ''), String(commitSha || ''));
   }));
 
-  ipcMain.handle('git:push-branch', wrapHandler(async (repoPath: unknown, branchName: unknown, remoteNames: unknown): Promise<GitBranchPushResult> => {
+  ipcMain.handle('git:push-branch', wrapHandler(async (repoPath: unknown, branchName: unknown, remoteNames: unknown, currentOnly: unknown): Promise<GitBranchPushResult> => {
     const known = assertKnownRepo(repoPath);
     const remotes = Array.isArray(remoteNames) ? remoteNames.map((remote) => String(remote || '')) : [];
-    return git.pushBranch(known, String(branchName || ''), remotes);
+    return git.pushBranch(known, String(branchName || ''), remotes, currentOnly === true);
   }));
 
   ipcMain.handle('git:remove-branch', wrapHandler(async (repoPath: unknown, branchName: unknown): Promise<string> => {

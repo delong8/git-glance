@@ -63,6 +63,7 @@ const ZH: Record<string, string> = {
   "This commit did not change the text of this file relative to its parent.": "此提交没有改变该文件相对于父提交的文本。",
   "Could not load the diff": "无法加载差异",
   "Hide preview": "隐藏预览",
+  "Push to": "推送到",
   "New Branch": "新建分支",
   "New Tag": "新建标签",
   "Cherry Pick Commit": "拣选提交",

@@ -822,7 +822,8 @@ async function assertLocalBranch(repoPath: string, branchName: string): Promise<
 export async function pushBranch(
   repoPath: string,
   branchName: string,
-  remoteNames: string[]
+  remoteNames: string[],
+  currentOnly = false
 ): Promise<GitBranchPushResult> {
   const name = await assertLocalBranch(repoPath, branchName);
   const remotes = [...new Set(remoteNames.map((remote) => remote.trim()).filter(Boolean))];
@@ -831,11 +832,22 @@ export async function pushBranch(
 
   const branches = await getBranches(repoPath);
   const branch = branches.find((entry) => !entry.remote && entry.name === name);
-  const refspec = `refs/heads/${name}:refs/heads/${name}`;
+  const source = `refs/heads/${name}`;
+  let trackedRemote = '';
+  let trackedRef = '';
+  if (currentOnly) {
+    if (!branch?.current) throw new Error('Current branch changed');
+    const result = await runGit(repoPath, [
+      'for-each-ref', '--format=%(upstream:remotename)%00%(upstream:remoteref)', source
+    ]);
+    [trackedRemote, trackedRef] = result.stdout.trim().split('\0');
+  }
   const outcomes: GitBranchPushRemoteResult[] = [];
   let upstreamSet = !!branch?.upstream;
 
   for (const remote of remotes) {
+    const target = remote === trackedRemote && trackedRef?.startsWith('refs/heads/') ? trackedRef : source;
+    const refspec = `${source}:${target}`;
     const args = upstreamSet
       ? ['push', '--porcelain', remote, refspec]
       : ['push', '--porcelain', '-u', remote, refspec];

@@ -17,6 +17,7 @@
     "start": "npm run build && electron .",
     "start:electron": "electron .",
     "smoke": "npm run build && node scripts/smoke.mjs",
+    "test:git": "npm run build:electron && node --test scripts/git.test.mjs",
     "pack:mac": "npm run build && electron-builder --dir --arm64",
     "dist:mac": "npm run build && electron-builder --mac --arm64",
     "dist:mac:unsigned": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 && node scripts/rename-release.mjs mac && npm run clean:release",

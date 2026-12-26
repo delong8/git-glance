@@ -14,7 +14,7 @@ import {
   translateUI
 } from './i18n';
 import type { GitGlanceApi, MenuAction } from '../electron/shared/ipc';
-import { MAX_CUSTOM_PROMPTS, MAX_CUSTOM_PROMPT_TITLE_LENGTH } from '../electron/shared/models';
+import { literalIgnorePattern, MAX_CUSTOM_PROMPTS, MAX_CUSTOM_PROMPT_TITLE_LENGTH } from '../electron/shared/models';
 import type {
   AppSettings,
   AutoFetchInterval,
@@ -4917,12 +4917,15 @@ async function discardFileChanges(file: FileMenuContext): Promise<void> {
   if (!confirmed) return;
   try {
     await api.discardFiles(repo.path, file.targets);
-    if (state.repo?.path !== repo.path) return;
-    await refreshRepo({ silent: true });
-    toast(`Discarded changes in ${file.path}${file.kind === 'folder' ? '/' : ''}`, 'success');
   } catch (error) {
-    toast(errorText(error), 'warn');
+    if (state.repo?.path !== repo.path) return;
+    toast((isChinese() ? '丢弃失败：' : 'Discard failed: ') + errorText(error), 'warn');
+    await refreshRepo({ silent: true });
+    return;
   }
+  if (state.repo?.path !== repo.path) return;
+  await refreshRepo({ silent: true });
+  toast(`Discarded changes in ${file.path}${file.kind === 'folder' ? '/' : ''}`, 'success');
 }
 
 interface IgnoreDialogState {
@@ -4937,7 +4940,12 @@ let ignoreBusy = false;
 function openIgnoreDialog(file: FileMenuContext): void {
   if (file.mode !== 'worktree') return;
   const ext = extensionOf(file.path);
-  const options = [{ pattern: file.path, description: 'Ignore only this file' }];
+  const pattern = literalIgnorePattern(file.path);
+  if (!pattern) {
+    toast(isChinese() ? '无法用单行忽略规则表示含换行符的路径。' : 'Cannot ignore a path containing a line break.', 'warn');
+    return;
+  }
+  const options = [{ pattern, description: 'Ignore only this file' }];
   if (ext) options.push({ pattern: `*.${ext}`, description: `Ignore every .${ext} file in the repository` });
   ignoreDialogState = { path: file.path, options, selected: options[0].pattern };
   ignoreBusy = false;
@@ -6445,7 +6453,7 @@ async function toggleStage(filePath: string): Promise<void> {
   if (!file) return;
   state.staging = true;
   try {
-    if (file.staged) await api.unstage(state.repo.path, filePath);
+    if (file.staged) await api.unstage(state.repo.path, filePath, file.indexStatus === 'R' ? file.origPath : null);
     else await api.stage(state.repo.path, filePath);
   } catch (error) {
     toast(errorText(error), 'warn');

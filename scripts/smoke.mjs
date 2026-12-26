@@ -1295,7 +1295,7 @@ try {
   await window.locator('#fileMenu [data-file-action="ignore"]').click();
   await window.waitForSelector('#ignoreBackdrop.is-open', { timeout: 5_000 });
   const ignoreOptions = await window.locator('#ignoreChoices .ignore-choice-pattern').allInnerTexts();
-  if (JSON.stringify(ignoreOptions) !== JSON.stringify(['src/history-renamed.ts', '*.ts'])) {
+  if (JSON.stringify(ignoreOptions) !== JSON.stringify(['/src/history-renamed.ts', '*.ts'])) {
     throw new Error(`Ignore dialog offers unexpected patterns: ${JSON.stringify(ignoreOptions)}`);
   }
   await window.locator('#ignoreChoices [data-ignore-pattern="*.ts"]').click();

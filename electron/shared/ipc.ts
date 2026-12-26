@@ -124,7 +124,7 @@ export interface GitGlanceApi {
   downloadStatistics: (repoPath: string, html: string) => Promise<DownloadReportResult>;
   getSummaries: () => Promise<RepoSummariesResult>;
   stage: (repoPath: string, filePath: string) => Promise<true>;
-  unstage: (repoPath: string, filePath: string) => Promise<true>;
+  unstage: (repoPath: string, filePath: string, origPath?: string | null) => Promise<true>;
   stageAll: (repoPath: string) => Promise<true>;
   unstageAll: (repoPath: string) => Promise<true>;
   commit: (repoPath: string, message: string) => Promise<CommitResult>;

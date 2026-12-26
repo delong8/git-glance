@@ -814,6 +814,13 @@ async function assertLocalBranch(repoPath: string, branchName: string): Promise<
   return name;
 }
 
+async function branchUpstream(repoPath: string, source: string): Promise<string[]> {
+  const result = await runGit(repoPath, [
+    'for-each-ref', '--format=%(upstream:remotename)%00%(upstream:remoteref)', source
+  ]);
+  return result.stdout.trim().split('\0');
+}
+
 /**
  * Push a local branch to the selected remotes. A remote that does not have the
  * branch gets it created with the same name; the first successful push also
@@ -837,10 +844,7 @@ export async function pushBranch(
   let trackedRef = '';
   if (currentOnly) {
     if (!branch?.current) throw new Error('Current branch changed');
-    const result = await runGit(repoPath, [
-      'for-each-ref', '--format=%(upstream:remotename)%00%(upstream:remoteref)', source
-    ]);
-    [trackedRemote, trackedRef] = result.stdout.trim().split('\0');
+    [trackedRemote, trackedRef] = await branchUpstream(repoPath, source);
   }
   const outcomes: GitBranchPushRemoteResult[] = [];
   let upstreamSet = !!branch?.upstream;
@@ -1030,24 +1034,46 @@ async function readLfsPointer(absolutePath: string): Promise<{ oid: string; size
   }
 }
 
+async function listLfsObjects(repoPath: string) {
+  const args = ['-c', 'core.quotePath=false', 'lfs', 'ls-files'];
+  const options = { allowFailure: true, maxBuffer: 16 * 1024 * 1024, timeout: 30_000 };
+  const objects = new Map<string, { oid: string; size?: number }>();
+  const json = await runGit(repoPath, [...args, '--json'], options);
+  if (!json.failed) {
+    try {
+      const files = JSON.parse(json.stdout)?.files;
+      if (Array.isArray(files)) {
+        for (const file of files) {
+          if (typeof file?.name !== 'string' || typeof file.oid !== 'string' || !/^[0-9a-f]{64}$/.test(file.oid)) continue;
+          const size = Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : undefined;
+          objects.set(file.name, { oid: file.oid, size });
+        }
+        return objects;
+      }
+    } catch {
+      // Older versions may emit plain text instead of JSON.
+    }
+  }
+  const text = await runGit(repoPath, [...args, '--long'], options);
+  if (text.failed) return null;
+  for (const line of text.stdout.split(/\r?\n/)) {
+    const match = line.match(/^([0-9a-f]{64}) [*-] (.+)$/);
+    if (match) objects.set(match[2], { oid: match[1] });
+  }
+  return objects;
+}
+
 export async function getLfsReport(repoPath: string): Promise<GitLfsReport> {
   const [trackedResult, allResult, lfsResult] = await Promise.all([
     runGit(repoPath, ['ls-files', '-z'], { allowFailure: true, maxBuffer: 64 * 1024 * 1024, timeout: 30_000 }),
     runGit(repoPath, ['ls-files', '-co', '--exclude-standard', '-z'], { allowFailure: true, maxBuffer: 64 * 1024 * 1024, timeout: 30_000 }),
-    runGit(repoPath, ['lfs', 'ls-files', '--long'], { allowFailure: true, maxBuffer: 16 * 1024 * 1024, timeout: 30_000 })
+    listLfsObjects(repoPath)
   ]);
   const tracked = trackedResult.failed ? [] : trackedResult.stdout.split('\0').filter(Boolean);
   const allFiles = allResult.failed ? tracked : allResult.stdout.split('\0').filter(Boolean);
   const trackedSet = new Set(tracked);
-  const lfsAvailable = !lfsResult.failed;
-  const lfsMeta = new Map<string, { oid: string; size: number }>();
-  if (lfsAvailable) {
-    for (const line of lfsResult.stdout.split('\n')) {
-      const match = line.match(/^([0-9a-f]{64})\s+(\d+)\s+[*-]\s+(.+)$/);
-      if (!match) continue;
-      lfsMeta.set(match[3], { oid: match[1], size: Number(match[2]) || 0 });
-    }
-  }
+  const lfsAvailable = lfsResult !== null;
+  const lfsMeta = lfsResult ?? new Map<string, { oid: string; size?: number }>();
 
   const lfsPaths = new Set<string>();
   const batchSize = 400;
@@ -1066,7 +1092,7 @@ export async function getLfsReport(repoPath: string): Promise<GitLfsReport> {
       if (tokens[i + 1] === 'filter' && tokens[i + 2] === 'lfs') lfsPaths.add(tokens[i]);
     }
   }
-  for (const path of lfsMeta.keys()) lfsPaths.add(path);
+  for (const path of lfsMeta.keys()) if (trackedSet.has(path)) lfsPaths.add(path);
 
   const lfs = await mapWithConcurrency([...lfsPaths].sort(), 32, async (relative): Promise<GitLfsFile> => {
     const absolute = path.join(repoPath, relative);
@@ -1466,12 +1492,12 @@ export async function getBranchInfo(repoPath: string): Promise<BranchInfo> {
 }
 
 async function parseNumstat(repoPath: string, cached: boolean): Promise<Map<string, DiffStat>> {
-  const args = ['diff', '--numstat', '--no-renames'];
+  const args = ['diff', '--numstat', '--no-renames', '-z'];
   if (cached) args.push('--cached');
   const result = await runGit(repoPath, args, { allowFailure: true });
   const map = new Map<string, DiffStat>();
   if (result.failed || !result.stdout) return map;
-  for (const line of result.stdout.split('\n')) {
+  for (const line of result.stdout.split('\0')) {
     if (!line) continue;
     const first = line.indexOf('\t');
     const second = line.indexOf('\t', first + 1);
@@ -1880,11 +1906,19 @@ export async function stageFile(repoPath: string, relativePath: string): Promise
   await runGit(repoPath, ['add', '-A', '--', relativePath]);
 }
 
-export async function unstageFile(repoPath: string, relativePath: string): Promise<void> {
+export async function unstageFile(repoPath: string, relativePath: string, origPath?: string | null): Promise<void> {
   validateRelativePath(repoPath, relativePath);
-  const result = await runGit(repoPath, ['restore', '--staged', '--', relativePath], { allowFailure: true });
+  const paths = [relativePath];
+  if (origPath && origPath !== relativePath) {
+    validateRelativePath(repoPath, origPath);
+    paths.unshift(origPath);
+  }
+  const result = await runGit(repoPath, ['--literal-pathspecs', 'restore', '--staged', '--', ...paths], { allowFailure: true });
   if (result.failed) {
-    await runGit(repoPath, ['rm', '--cached', '-r', '--', relativePath]);
+    // Only an unborn branch needs the single-path fallback.
+    const head = await runGit(repoPath, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFailure: true });
+    if (origPath || head.code !== 1) throw new Error(cleanError(result));
+    await runGit(repoPath, ['--literal-pathspecs', 'rm', '--cached', '-r', '--', relativePath]);
   }
 }
 
@@ -1936,7 +1970,13 @@ export async function pullRepo(repoPath: string, strategy: PullStrategy = 'merge
 }
 
 export async function pushRepo(repoPath: string): Promise<string> {
-  const result = await runGit(repoPath, ['push'], { timeout: 180_000 });
+  const head = await runGit(repoPath, ['symbolic-ref', '--quiet', 'HEAD'], { allowFailure: true });
+  const source = head.stdout.trim();
+  if (!source.startsWith('refs/heads/')) throw new Error('Cannot push a detached HEAD');
+  const [remote, target] = await branchUpstream(repoPath, source);
+  if (!remote || !target?.startsWith('refs/heads/')) throw new Error('No remote upstream configured for the current branch');
+  await assertConfiguredRemote(repoPath, remote);
+  const result = await runGit(repoPath, ['push', '--', remote, source + ':' + target], { timeout: 180_000 });
   return `${result.stdout || ''}${result.stderr || ''}`.trim();
 }
 
@@ -2261,7 +2301,7 @@ export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]
     if (!tracked.failed) {
       const restored = await runGit(
         repoPath,
-        ['restore', '--source=HEAD', '--staged', '--worktree', '--', filePath],
+        ['--literal-pathspecs', 'restore', '--source=HEAD', '--staged', '--worktree', '--', filePath],
         { allowFailure: true }
       );
       if (restored.failed) throw new Error(cleanError(restored, `Could not discard ${filePath}`));
@@ -2273,9 +2313,15 @@ export async function discardFiles(repoPath: string, targets: GitDiscardTarget[]
     // confirmed path when it matches .gitignore: a file staged while ignored
     // is still a newly added file the user discarded, and without -x it would
     // vanish from the changed tree while staying on disk.
-    await runGit(repoPath, ['rm', '--cached', '-r', '--ignore-unmatch', '--', filePath], { allowFailure: true });
-    const cleaned = await runGit(repoPath, ['clean', '-x', '-ff', '-d', '--', filePath], { allowFailure: true });
-    if (cleaned.failed) throw new Error(cleanError(cleaned, `Could not discard ${filePath}`));
+    // Never clean after a refused removal: the index may contain a distinct version.
+    await runGit(repoPath, ['--literal-pathspecs', 'rm', '--cached', '-r', '--ignore-unmatch', '--', filePath]);
+    await runGit(repoPath, ['--literal-pathspecs', 'clean', '-x', '-ff', '-d', '--', filePath]);
+    const remaining = await runGit(repoPath, ['--literal-pathspecs', 'ls-files', '-z', '--', filePath]);
+    const exists = await fs.lstat(path.join(repoPath, filePath)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (remaining.stdout || exists) throw new Error('Could not discard ' + filePath);
   }
 }
 
@@ -2291,8 +2337,8 @@ export async function ignoreFile(repoPath: string, pattern: string): Promise<Git
 }
 
 async function appendIgnorePattern(repoPath: string, pattern: string): Promise<GitIgnoreResult> {
-  const cleanPattern = String(pattern || '').trim();
-  if (!cleanPattern) throw new Error('An ignore pattern is required');
+  const cleanPattern = String(pattern || '');
+  if (!cleanPattern.trim()) throw new Error('An ignore pattern is required');
   if (/[\r\n]/.test(cleanPattern)) throw new Error('The ignore pattern must be a single line');
   const gitignorePath = path.join(repoPath, '.gitignore');
   // A cloned repository can ship `.gitignore` as a symbolic link to a file
@@ -2316,7 +2362,7 @@ async function appendIgnorePattern(repoPath: string, pattern: string): Promise<G
   if (existing) {
     contents = await fs.readFile(gitignorePath, 'utf8');
   }
-  const present = contents.split(/\r?\n/).some((line) => line.trim() === cleanPattern);
+  const present = contents.split(/\r?\n/).includes(cleanPattern);
   if (present) return { pattern: cleanPattern, added: false };
   const separator = contents.length && !contents.endsWith('\n') ? '\n' : '';
   const next = `${contents}${separator}${cleanPattern}\n`;

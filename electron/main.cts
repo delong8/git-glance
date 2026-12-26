@@ -627,9 +627,9 @@ function registerIpc(): void {
     await git.stageFile(known, String(filePath));
     return true;
   }));
-  ipcMain.handle('git:unstage', wrapHandler(async (repoPath: unknown, filePath: unknown): Promise<true> => {
+  ipcMain.handle('git:unstage', wrapHandler(async (repoPath: unknown, filePath: unknown, origPath: unknown): Promise<true> => {
     const known = assertKnownRepo(repoPath);
-    await git.unstageFile(known, String(filePath));
+    await git.unstageFile(known, String(filePath), typeof origPath === 'string' ? origPath : null);
     return true;
   }));
   ipcMain.handle('git:stage-all', wrapHandler(async (repoPath: unknown): Promise<true> => {

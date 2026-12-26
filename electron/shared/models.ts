@@ -4,6 +4,11 @@
  * of the renderer TypeScript project.
  */
 
+export function literalIgnorePattern(filePath: string): string | null {
+  if (/[\r\n]/.test(filePath)) return null;
+  return '/' + filePath.replace(/[\\*?\[\] ]/g, '\\$&');
+}
+
 export type GitStatusCode = 'M' | 'A' | 'D' | 'R' | 'U';
 
 export interface GitRemote {

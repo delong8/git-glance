@@ -829,6 +829,13 @@ try {
   if (!stashText.includes('smoke stash')) throw new Error('Stash message was not listed.');
   if (!stashText.includes('1 file')) throw new Error('Stash file stats were not listed.');
   if (!stashText.includes('base')) throw new Error('Stash base commit was not listed.');
+  const stashRow = window.locator('#stashesList .stash-row');
+  await stashRow.locator('.stash-message').click();
+  const stashPath = window.locator('#stashesList .stash-file-path');
+  await stashPath.waitFor({ state: 'visible', timeout: 5_000 });
+  if (await stashPath.innerText() !== 'README.md') throw new Error('Unexpected changed file in stash.');
+  await stashRow.locator('.stash-mark').press('Enter');
+  await stashPath.waitFor({ state: 'hidden', timeout: 5_000 });
 
   await window.locator('#tabSearch').fill('smoke stash');
   const filteredStashes = await window.locator('#stashesList .stash-row').count();

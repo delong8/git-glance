@@ -1001,6 +1001,7 @@ async function loadRepo(repoPath: string | null | undefined, { initial = false }
     state.tagsLoading = true;
     state.checkingOutTag = null;
     state.stashes = [];
+    expandedStash = null;
     state.stashesError = null;
     state.stashesQuery = '';
     state.stashesLoading = true;
@@ -3125,6 +3126,7 @@ function confirmTagRemoteDialog(): void {
    Stashes
    ============================================================ */
 let stashesSeq = 0;
+let expandedStash: string | null = null;
 
 function pluralStash(count: number): string {
   return `${count} ${count === 1 ? 'stash' : 'stashes'}`;
@@ -3159,7 +3161,22 @@ function stashStatsHTML(stash: GitStashInfo): string {
   return `<span class="stash-add">+${stash.add}</span><span class="stash-del">−${stash.del}</span>${files}`;
 }
 
+function stashFilesHTML(files: GitStatusFile[] | null): string {
+  if (!files) return '<div class="stash-file-list">Changed files unavailable</div>';
+  if (!files.length) return '<div class="stash-file-list">No changed files</div>';
+  return `<ul class="stash-file-list">${files.map(file => {
+    const path = file.origPath ? `${file.origPath} → ${file.path}` : file.path;
+    return `<li>
+      <span class="status-badge status-${file.status}" title="${statusName(file.status)}">${file.status}</span>
+      <span class="stash-file-path">${esc(path)}</span>
+      ${fileStatsHTML(file)}
+    </li>`;
+  }).join('')}</ul>`;
+}
+
 function stashRowHTML(stash: GitStashInfo): string {
+  const key = `${stash.index}-${stash.sha}`;
+  const expanded = expandedStash === key;
   const active = state.stashAction?.ref === stash.ref ? state.stashAction.action : null;
   const shortSha = stash.sha ? stash.sha.slice(0, 7) : '—';
   const branch = stash.branch
@@ -3175,8 +3192,8 @@ function stashRowHTML(stash: GitStashInfo): string {
     : '';
   const disabled = state.busyAction ? ' disabled' : '';
   const spinner = (action: StashAction): string => (active === action ? icon('refresh', 'spin') : '');
-  return `<div class="stash-row">
-    <span class="stash-mark">${icon('download')}</span>
+  return `<div class="stash-row" data-stash-key="${esc(key)}">
+    <button class="stash-mark" aria-expanded="${expanded}" aria-label="${esc(stash.ref)}" title="Toggle changed files">${icon('chevron-right')}</button>
     <div class="stash-main">
       <div class="stash-name-line">
         <span class="stash-ref">${esc(stash.ref)}</span>
@@ -3194,7 +3211,7 @@ function stashRowHTML(stash: GitStashInfo): string {
       <button class="stash-action is-danger" data-stash-action="drop" data-stash-ref="${esc(stash.ref)}" title="Drop stash"${disabled}>${spinner('drop')}Drop</button>
       <button class="stash-copy" data-stash-copy="${esc(stash.ref)}" title="Copy stash reference" aria-label="Copy stash reference">${icon('copy')}</button>
     </div>
-  </div>`;
+  </div>${expanded ? stashFilesHTML(stash.changedFiles) : ''}`;
 }
 
 function renderStashes(): void {
@@ -7621,7 +7638,13 @@ function bindStaticEvents(): void {
     if (hash) {
       const sha = hash.dataset.copySha;
       if (sha) copyText(sha, `Copied ${sha.slice(0, 7)} to clipboard`);
+      return;
     }
+    const key = target?.closest<HTMLElement>('[data-stash-key]')?.dataset.stashKey;
+    if (!key) return;
+    expandedStash = expandedStash === key ? null : key;
+    renderStashes();
+    $(`[data-stash-key="${key}"] .stash-mark`)?.focus();
   });
 
   $('#lfsPanel')?.addEventListener('click', (event) => {

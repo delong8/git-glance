@@ -954,35 +954,20 @@ export async function getStashes(repoPath: string): Promise<GitStashInfo[]> {
       stash.base
         ? runGit(repoPath, ['log', '-1', '--format=%s', stash.base], { allowFailure: true })
         : Promise.resolve(null),
-      runGit(repoPath, ['stash', 'show', '--numstat', stash.ref], {
+      runGit(repoPath, ['stash', 'show', '--include-untracked', '--raw', '--numstat', '-M', '-z', '--no-color', '--no-ext-diff', stash.sha], {
         allowFailure: true,
         maxBuffer: 16 * 1024 * 1024
       })
     ]);
-    let files = 0;
-    let add = 0;
-    let del = 0;
-    let binary = false;
-    if (statResult && !statResult.failed) {
-      for (const line of statResult.stdout.split('\n')) {
-        if (!line.trim()) continue;
-        const [added, deleted] = line.split('\t');
-        if (added == null || deleted == null) continue;
-        files += 1;
-        if (added === '-' || deleted === '-') binary = true;
-        else {
-          add += Number(added) || 0;
-          del += Number(deleted) || 0;
-        }
-      }
-    }
+    const changedFiles = statResult.failed ? null : parseChangedFiles(statResult.stdout);
     return {
       ...stash,
       baseSubject: baseResult && !baseResult.failed ? baseResult.stdout.trim() : '',
-      files,
-      add,
-      del,
-      binary
+      changedFiles,
+      files: changedFiles?.length ?? 0,
+      add: changedFiles?.reduce((sum, file) => sum + file.add, 0) ?? 0,
+      del: changedFiles?.reduce((sum, file) => sum + file.del, 0) ?? 0,
+      binary: changedFiles?.some(file => file.binary) ?? false
     };
   }));
 
@@ -2077,7 +2062,11 @@ export async function getCommitFiles(repoPath: string, commitSha: string): Promi
   });
   if (result.failed) throw new Error(cleanError(result, 'Could not read the commit'));
 
-  const tokens = (result.stdout || '').split('\0');
+  return parseChangedFiles(result.stdout);
+}
+
+function parseChangedFiles(output: string): GitStatusFile[] {
+  const tokens = output.split('\0');
   const files: GitStatusFile[] = [];
   const stats: { add: number; del: number; binary: boolean }[] = [];
   for (let index = 0; index < tokens.length; index += 1) {

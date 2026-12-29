@@ -116,6 +116,7 @@ export interface GitStashInfo {
   baseSubject: string;
   when: string;
   timestamp: number;
+  changedFiles: GitStatusFile[] | null;
   files: number;
   add: number;
   del: number;

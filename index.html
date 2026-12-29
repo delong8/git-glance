@@ -2260,6 +2260,7 @@ body.is-resizing-files * {
 .stashes-head .btn .ico { width: 12px; height: 12px; }
 .stashes-list { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .stash-row {
+  cursor: pointer;
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) 62px 200px;
   gap: 10px;
@@ -2270,7 +2271,17 @@ body.is-resizing-files * {
   border-radius: 9px;
   transition: background 0.12s ease, border-color 0.12s ease;
 }
-.stash-row:hover { background: var(--fill); border-color: var(--border); }
+.stash-row:hover, .stash-row:has([aria-expanded="true"]) { background: var(--fill); border-color: var(--border); }
+.stash-mark[aria-expanded="true"] .ico { transform: rotate(90deg); }
+.stash-file-list {
+  margin: 0 10px 8px 24px;
+  padding: 4px 0 4px 28px;
+  border-left: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 11px;
+}
+.stash-file-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.stash-file-path { flex: 1; min-width: 0; font-family: var(--mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .stash-mark {
   width: 28px;
   height: 28px;

@@ -360,6 +360,9 @@ shows:
 - the base commit short hash and subject;
 - changed-file stats (`+N −M` and file count, or `binary`).
 
+Click a stash row to see its changed files, including saved untracked files,
+with each file’s status and line counts. Click again to collapse the list.
+
 The filter searches references, commit hashes, branches, stash messages, and
 base commit subjects. The refresh button re-reads the stash list without
 reloading the repository.

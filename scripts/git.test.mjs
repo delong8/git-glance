@@ -5,7 +5,26 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { literalIgnorePattern } from '../dist-electron/shared/models.js';
-import { discardFiles, getStatusFiles, getLfsReport, ignoreFile, pushRepo, unstageFile } from '../dist-electron/lib/git.cjs';
+import { discardFiles, getStashes, getStatusFiles, getLfsReport, ignoreFile, pushRepo, unstageFile } from '../dist-electron/lib/git.cjs';
+
+test('stash files match each entry, including renames and untracked binaries', async t => {
+  const { dir, git, write } = fixture(t);
+  write('old.txt', 'before\n');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  git('mv', 'old.txt', 'new name.txt');
+  write('image.bin', 'a\0b');
+  git('stash', 'push', '-u');
+  write('old.txt', 'after\nmore\n');
+  git('stash', 'push');
+  const [latest, earlier] = await getStashes(dir);
+  assert.deepEqual(latest.changedFiles.map(f => [f.path, f.status, f.add, f.del]), [['old.txt', 'M', 2, 1]]);
+  assert.equal(earlier.files, 2);
+  assert.deepEqual(earlier.changedFiles.map(f => [f.path, f.origPath, f.status, f.binary]), [
+    ['image.bin', null, 'A', true],
+    ['new name.txt', 'old.txt', 'R', false]
+  ]);
+});
 
 test('特殊路径的暂存和未暂存行数及二进制标记准确', async t => {
   const { dir, git, write } = fixture(t);

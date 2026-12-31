@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { literalIgnorePattern } from '../dist-electron/shared/models.js';
-import { discardFiles, getStashes, getStatusFiles, getLfsReport, ignoreFile, pushRepo, unstageFile } from '../dist-electron/lib/git.cjs';
+import { discardFiles, getCommitFile, getCommitFileDiff, getStashes, getStatusFiles, getLfsReport, ignoreFile, pushRepo, unstageFile } from '../dist-electron/lib/git.cjs';
 
 test('stash files match each entry, including renames and untracked binaries', async t => {
   const { dir, git, write } = fixture(t);
@@ -24,6 +24,31 @@ test('stash files match each entry, including renames and untracked binaries', a
     ['image.bin', null, 'A', true],
     ['new name.txt', 'old.txt', 'R', false]
   ]);
+  const [image, renamed] = earlier.changedFiles;
+  assert.equal((await getCommitFileDiff(dir, image.revision, image.path)).binary, true);
+  assert.equal((await getCommitFile(dir, image.revision, image.path)).bytes.toString(), 'a\0b');
+  assert.match((await getCommitFileDiff(dir, renamed.revision, renamed.path, renamed.origPath)).diff, /rename from old.txt/);
+  assert.equal((await getCommitFile(dir, renamed.revision, renamed.path)).bytes.toString(), 'before\n');
+});
+
+test('stash previews use literal paths and the saved revision, not the working tree', async t => {
+  const { dir, git, write } = fixture(t);
+  write('deleted.txt', 'removed\n');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  git('rm', 'deleted.txt');
+  write('notes[1].txt', 'saved\n');
+  write('notes1.txt', 'other\n');
+  git('stash', 'push', '-u');
+  write('notes[1].txt', 'working copy\n');
+  const [stash] = await getStashes(dir);
+  const file = stash.changedFiles.find(f => f.path === 'notes[1].txt');
+  const { diff } = await getCommitFileDiff(dir, file.revision, file.path);
+  assert.match(diff, /[+]saved/);
+  assert.doesNotMatch(diff, /other/);
+  assert.equal((await getCommitFile(dir, file.revision, file.path)).bytes.toString(), 'saved\n');
+  const deleted = stash.changedFiles.find(f => f.status === 'D');
+  assert.equal((await getCommitFile(dir, deleted.revision, deleted.path)).bytes.toString(), 'removed\n');
 });
 
 test('特殊路径的暂存和未暂存行数及二进制标记准确', async t => {

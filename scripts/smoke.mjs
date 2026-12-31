@@ -102,7 +102,8 @@ try {
   git(['tag', 'v1.0.0']);
   git(['tag', '-a', 'v1.1.0', '-m', 'Smoke release']);
   await fs.appendFile(path.join(repoDir, 'README.md'), '\nStash me.\n');
-  git(['stash', 'push', '-m', 'Smoke stash']);
+  await fs.writeFile(path.join(repoDir, 'stash-only.txt'), 'Saved untracked file.\n');
+  git(['stash', 'push', '-u', '-m', 'Smoke stash']);
   await fs.appendFile(path.join(repoDir, 'README.md'), '\nUncommitted for the working tree.\n');
   await fs.mkdir(path.join(repoDir, 'docs'), { recursive: true });
   await fs.writeFile(path.join(repoDir, 'docs', 'notes.txt'), '# Notes\n\nChanged for the chat tree.\n');
@@ -827,13 +828,28 @@ try {
   const stashText = (await window.locator('#stashesList').innerText()).toLowerCase();
   if (!stashText.includes('stash@{0}')) throw new Error('Stash reference was not listed.');
   if (!stashText.includes('smoke stash')) throw new Error('Stash message was not listed.');
-  if (!stashText.includes('1 file')) throw new Error('Stash file stats were not listed.');
+  if (!stashText.includes('2 files')) throw new Error('Stash file stats were not listed.');
   if (!stashText.includes('base')) throw new Error('Stash base commit was not listed.');
   const stashRow = window.locator('#stashesList .stash-row');
   await stashRow.locator('.stash-message').click();
-  const stashPath = window.locator('#stashesList .stash-file-path');
+  const stashPath = window.locator('#stashesList .stash-file-path', { hasText: 'README.md' });
   await stashPath.waitFor({ state: 'visible', timeout: 5_000 });
   if (await stashPath.innerText() !== 'README.md') throw new Error('Unexpected changed file in stash.');
+  const stashViewer = window.locator('#fileHistoryBackdrop.is-open');
+  for (const [name, added] of [['README.md', 'Stash me.'], ['stash-only.txt', 'Saved untracked file.']]) {
+    await window.locator('#stashesList .stash-file-path', { hasText: name }).click();
+    await stashViewer.locator('.diff-line.add', { hasText: added }).waitFor({ timeout: 5_000 });
+    const activeTab = stashViewer.locator('[role="tab"][aria-selected="true"]');
+    if (await activeTab.innerText() !== 'Changed') throw new Error('Stash file did not open on Changed.');
+    await stashViewer.getByRole('tab', { name: 'Preview' }).click();
+    const saved = await stashViewer.locator('.text-code').innerText({ timeout: 5_000 });
+    if (!saved.includes(added) || saved.includes('Uncommitted for the working tree.')) {
+      throw new Error('Preview did not show the stashed file.');
+    }
+    if (name === 'README.md' && !saved.includes('Smoke repository')) throw new Error('Preview omitted unchanged content.');
+    await window.keyboard.press('Escape');
+    await stashViewer.waitFor({ state: 'hidden', timeout: 5_000 });
+  }
   await stashRow.locator('.stash-mark').press('Enter');
   await stashPath.waitFor({ state: 'hidden', timeout: 5_000 });
 

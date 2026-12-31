@@ -936,6 +936,7 @@ function applyBootstrap(bootstrap: Bootstrap): void {
 
 async function loadRepo(repoPath: string | null | undefined, { initial = false }: { initial?: boolean } = {}): Promise<void> {
   if (state.branchModalOpen) closeBranchModal();
+  if (fileHistory?.stash) closeFileHistory();
   if (!repoPath) {
     showOnboarding();
     return;
@@ -3164,13 +3165,13 @@ function stashStatsHTML(stash: GitStashInfo): string {
 function stashFilesHTML(files: GitStatusFile[] | null): string {
   if (!files) return '<div class="stash-file-list">Changed files unavailable</div>';
   if (!files.length) return '<div class="stash-file-list">No changed files</div>';
-  return `<ul class="stash-file-list">${files.map(file => {
+  return `<ul class="stash-file-list">${files.map((file, index) => {
     const path = file.origPath ? `${file.origPath} → ${file.path}` : file.path;
-    return `<li>
+    return `<li><button type="button" class="stash-file" data-stash-file="${index}" aria-haspopup="dialog">
       <span class="status-badge status-${file.status}" title="${statusName(file.status)}">${file.status}</span>
       <span class="stash-file-path">${esc(path)}</span>
       ${fileStatsHTML(file)}
-    </li>`;
+    </button></li>`;
   }).join('')}</ul>`;
 }
 
@@ -5024,6 +5025,7 @@ async function confirmIgnore(): Promise<void> {
 }
 
 interface FileHistoryState {
+  stash?: { ref: string; sha: string; path: string; origPath: string | null; status: string; trigger: HTMLElement };
   path: string;
   commits: GitFileHistoryCommit[];
   selected: string | null;
@@ -5046,22 +5048,32 @@ function disposeFileHistoryCleanup(): void {
   }
 }
 
-function openFileHistory(filePath: string): void {
-  const repo = state.repo;
-  if (!repo) return;
+function showFileViewer(filePath: string, stash?: FileHistoryState['stash']): void {
   closeFileMenu();
-  fileHistory = { path: filePath, commits: [], selected: null, tab: 'changed', loading: true, error: null };
+  fileHistory = { path: filePath, stash, commits: [], selected: null, tab: 'changed', loading: !stash, error: null };
   fileHistoryKey = null;
   disposeFileHistoryCleanup();
-  const seq = ++fileHistorySeq;
+  fileHistorySeq += 1;
+  const title = $('#fileHistoryTitle');
+  if (title) title.textContent = stash ? 'Stash' : 'File history';
+  const fullTab = $('#fileHistoryBackdrop [data-fh-tab="full"]');
+  if (fullTab) fullTab.textContent = stash ? 'Preview' : 'Full';
   const subtitle = $('#fileHistorySubtitle');
   const footerPath = $('#fileHistoryPath');
-  if (subtitle) subtitle.textContent = filePath;
+  if (subtitle) subtitle.textContent = stash?.origPath ? `${stash.origPath} → ${filePath}` : filePath;
   if (footerPath) footerPath.textContent = filePath;
   renderFileHistory();
   const backdrop = $<HTMLElement>('#fileHistoryBackdrop');
   backdrop?.classList.add('is-open');
   backdrop?.setAttribute('aria-hidden', 'false');
+  if (stash) $('#fileHistoryBackdrop [data-fh-tab="changed"]')?.focus();
+}
+
+function openFileHistory(filePath: string): void {
+  const repo = state.repo;
+  if (!repo) return;
+  showFileViewer(filePath);
+  const seq = fileHistorySeq;
   void api.getFileHistory(repo.path, filePath).then((commits) => {
     if (seq !== fileHistorySeq || !fileHistory || state.repo?.path !== repo.path) return;
     fileHistory.commits = commits;
@@ -5077,6 +5089,7 @@ function openFileHistory(filePath: string): void {
 }
 
 function closeFileHistory(): void {
+  const trigger = fileHistory?.stash?.trigger;
   fileHistorySeq += 1;
   fileHistory = null;
   fileHistoryKey = null;
@@ -5090,6 +5103,7 @@ function closeFileHistory(): void {
   if (content) content.innerHTML = '';
   const meta = $('#fileHistoryMeta');
   if (meta) meta.textContent = '';
+  trigger?.focus({ preventScroll: true });
 }
 
 function fileHistoryCommitHTML(commit: GitFileHistoryCommit, selected: boolean): string {
@@ -5108,7 +5122,10 @@ function renderFileHistory(): void {
   const state_ = fileHistory;
   const list = $('#fileHistoryList');
   if (!state_ || !list) return;
-  if (state_.loading) {
+  list.hidden = !!state_.stash;
+  if (state_.stash) {
+    list.innerHTML = '';
+  } else if (state_.loading) {
     list.innerHTML = `<div class="fh-commit-empty"><span class="spinner" aria-hidden="true"></span>Loading commits…</div>`;
   } else if (state_.error) {
     list.innerHTML = `<div class="fh-commit-empty">${esc(state_.error)}</div>`;
@@ -5132,7 +5149,7 @@ function renderFileHistoryDetail(): void {
   const content = $('#fileHistoryContent');
   const meta = $('#fileHistoryMeta');
   if (!state_ || !content) return;
-  const commit = state_.commits.find((item) => item.sha === state_.selected) || null;
+  const commit = state_.stash ?? state_.commits.find((item) => item.sha === state_.selected);
   if (!commit) {
     if (fileHistoryKey !== null) {
       disposeFileHistoryCleanup();
@@ -5155,7 +5172,9 @@ function renderFileHistoryDetail(): void {
   const token = ++fileHistoryDetailToken;
   const short = commit.sha.slice(0, 7);
   const changed = state_.tab === 'changed';
-  if (meta) meta.textContent = changed ? `Compared to the parent of ${short}` : `Content at ${short}`;
+  if (meta) meta.textContent = state_.stash
+    ? `${state_.stash.ref} · ${statusName(state_.stash.status)}`
+    : changed ? `Compared to the parent of ${short}` : `Content at ${short}`;
   content.innerHTML = `<div class="preview-loading"><span class="spinner"></span><span>${changed ? 'Loading diff…' : 'Loading file…'}</span></div>`;
   if (changed) {
     void api.readCommitDiff(repo.path, commit.sha, commit.path, commit.origPath).then((result) => {
@@ -5166,6 +5185,10 @@ function renderFileHistoryDetail(): void {
           <h3>Binary changes</h3>
           <p>Git can’t show a text diff for this file at ${esc(short)}.</p>
         </div>`;
+        return;
+      }
+      if (state_.stash && result.diff && !result.diff.includes('@@')) {
+        content.innerHTML = `<div class="diff-scroll"><pre class="diff-body">${esc(result.diff)}</pre></div>`;
         return;
       }
       if (!result.diff || !result.diff.includes('@@')) {
@@ -7619,6 +7642,17 @@ function bindStaticEvents(): void {
 
   $('#stashesList')?.addEventListener('click', (event) => {
     const target = eventTarget(event);
+    const trigger = target?.closest<HTMLElement>('[data-stash-file]');
+    if (trigger) {
+      const stash = state.stashes.find(item => `${item.index}-${item.sha}` === expandedStash);
+      const file = stash?.changedFiles?.[Number(trigger.dataset.stashFile)];
+      if (stash && file) {
+        showFileViewer(file.path, {
+          ref: stash.ref, sha: file.revision, path: file.path, origPath: file.origPath, status: file.status, trigger
+        });
+      }
+      return;
+    }
     const actionButton = target?.closest<HTMLElement>('[data-stash-action]');
     if (actionButton) {
       event.preventDefault();

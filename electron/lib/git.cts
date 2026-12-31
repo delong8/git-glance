@@ -909,6 +909,7 @@ export async function removeTag(repoPath: string, tagName: string, remoteNames: 
 const STASH_FORMAT = ['%gd', '%H', '%gs', '%cr', '%ct', '%P', '%s'].join('%x00');
 
 interface ParsedStash {
+  untrackedSha: string | null;
   index: number;
   ref: string;
   sha: string;
@@ -945,21 +946,27 @@ export async function getStashes(repoPath: string): Promise<GitStashInfo[]> {
       message: reflog,
       when: when || '',
       timestamp: Number(timestamp) || 0,
+      untrackedSha: parents[2] || null,
       base: parents[0] || null
     });
   }
 
-  const stashes = await Promise.all(parsed.map(async (stash) => {
-    const [baseResult, statResult] = await Promise.all([
+  const stashes = await Promise.all(parsed.map(async ({ untrackedSha, ...stash }) => {
+    const [baseResult, statResult, untrackedResult] = await Promise.all([
       stash.base
         ? runGit(repoPath, ['log', '-1', '--format=%s', stash.base], { allowFailure: true })
         : Promise.resolve(null),
       runGit(repoPath, ['stash', 'show', '--include-untracked', '--raw', '--numstat', '-M', '-z', '--no-color', '--no-ext-diff', stash.sha], {
         allowFailure: true,
         maxBuffer: 16 * 1024 * 1024
-      })
+      }),
+      untrackedSha ? runGit(repoPath, ['ls-tree', '-r', '-z', '--name-only', untrackedSha], { allowFailure: true }) : null
     ]);
-    const changedFiles = statResult.failed ? null : parseChangedFiles(statResult.stdout);
+    const untrackedPaths = new Set(untrackedResult?.stdout.split('\0'));
+    const changedFiles = statResult.failed || untrackedResult?.failed ? null : parseChangedFiles(statResult.stdout).map(file => {
+      const untracked = untrackedPaths.has(file.path);
+      return { ...file, untracked, revision: untracked && untrackedSha ? untrackedSha : stash.sha };
+    });
     return {
       ...stash,
       baseSubject: baseResult && !baseResult.failed ? baseResult.stdout.trim() : '',
@@ -2137,6 +2144,7 @@ export async function getCommitFileDiff(
   }
   const args = commitParentArgs(await commitParent(repoPath, sha));
   const result = await runGit(repoPath, [
+    '--literal-pathspecs',
     ...args,
     '--no-color',
     '--no-ext-diff',

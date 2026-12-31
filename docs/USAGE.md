@@ -362,6 +362,8 @@ shows:
 
 Click a stash row to see its changed files, including saved untracked files,
 with each file’s status and line counts. Click again to collapse the list.
+Click a file to open **Changed** and see its diff. Switch to **Preview** to
+read the full file saved in the stash, or its previous contents for a deletion.
 
 The filter searches references, commit hashes, branches, stash messages, and
 base commit subjects. The refresh button re-reads the stash list without

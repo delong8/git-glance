@@ -116,7 +116,8 @@ export interface GitStashInfo {
   baseSubject: string;
   when: string;
   timestamp: number;
-  changedFiles: GitStatusFile[] | null;
+  /** Untracked files live in a separate root commit, not the stash tree. */
+  changedFiles: (GitStatusFile & { revision: string })[] | null;
   files: number;
   add: number;
   del: number;
